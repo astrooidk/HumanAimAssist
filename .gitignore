@@ -1,0 +1,6 @@
+# Python / PyInstaller build output
+__pycache__/
+*.py[cod]
+build/
+dist/
+*.spec

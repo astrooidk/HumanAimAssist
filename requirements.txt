@@ -1,0 +1,6 @@
+opencv-python
+mss
+PyAutoGUI
+Pillow
+numpy
+ultralytics>=8.2
