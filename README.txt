@@ -1,19 +1,54 @@
-HumanAimAssist PRO
+griefAI PRO v2
 Advanced human-outline mouse tracker (Windows).
 
 JUST DOWNLOAD AND RUN
-- Grab HumanAimAssist.exe from the "latest" GitHub Release (link in the repo).
-- Double-click it. No install. First run may download the YOLO model.
+- Grab griefAI.exe from the "latest" GitHub Release (link in the repo).
+- Double-click it. No install. The YOLO model is bundled when available;
+  otherwise the first run downloads it.
 
 BUILD IT YOURSELF
-1. Put aim_assist.py, requirements.txt and build_exe.bat in one folder.
-2. Double-click build_exe.bat (needs Python 3.9+).
-3. HumanAimAssist.exe appears in the dist folder.
+1. Put grief_ai.py, requirements.txt, build_exe.bat and the tests folder
+   in one folder (or clone the repo).
+2. Double-click build_exe.bat (needs Python 3.9+). It installs dependencies,
+   runs the unit tests, and builds the EXE.
+3. griefAI.exe appears in the dist folder.
 
 OR BUILD ON GITHUB (no PC needed)
-Push to GitHub, run the "Build HumanAimAssist.exe" workflow under Actions.
-It publishes a Release named "latest" with HumanAimAssist.exe attached —
-grab it from repo Releases.
+Push to GitHub, run the "Build griefAI.exe" workflow under Actions.
+It runs the tests, builds the EXE, uploads it as a workflow artifact, and
+publishes/updates a Release named "latest" with griefAI.exe attached.
+
+TESTS (no Windows/OpenCV needed for the pure logic)
+  python -m unittest discover -s tests -v
+Covers settings clamping/migration, persistent track IDs + velocity,
+movement (reach, deadzone, dt-independence, overshoot), profile round-trip.
+
+WHY v2 IS BETTER THAN v1
+- Fixed SendInput: the v1 ctypes struct was padding-misaligned and could
+  silently no-op. Mouse position now comes from one reliable helper.
+- Thread-safe: Tk is only touched on the UI thread (v1 toggled widgets from
+  the worker). Settings are read by the worker as a snapshot.
+- Persistent tracking: targets keep stable IDs across frames (IoU/distance
+  matching), with a lost-target grace period and switch-delay hysteresis
+  instead of flickering between people. v1's "lock ID" was just the
+  detection index, which changed every frame.
+- Frame-rate independent movement: exponential smoothing seeded by real dt,
+  so feel is the same at 60/120/240 FPS. Overshoot triggers once per
+  acquisition and settles, instead of every frame.
+- Velocity prediction: aims slightly ahead of a moving target (predict_ms).
+- YOLO loads lazily with backoff instead of retrying every frame when the
+  package/model is missing; person/vehicle classes are pre-filtered and
+  NMS IoU is configurable. YOLO image size is snapped to a multiple of 32.
+- Multi-monitor: capture follows the monitor the cursor is on, in real
+  (virtual-desktop) coordinates with DPI awareness. "Only in fullscreen
+  apps" hotkey mode is actually implemented now.
+- Profiles: validated/clamped on load (old files upgrade automatically),
+  saved atomically with debounced auto-save, plus Duplicate, Export and
+  Import. Window size/position is remembered. Errors are logged to
+  %APPDATA%\griefAI\griefAI.log instead of silently swallowed.
+- UI: header toggle buttons (Tracking / Hold-fire / PANIC), colour-coded
+  status, capture+detect timings, scrollable tabs, fixed Reset-to-defaults
+  (v1 recreated Tk variables and orphaned every widget binding).
 
 CONTROLS
 UI tabs: Tracking | Advanced | Profiles | About
@@ -23,22 +58,26 @@ UI tabs: Tracking | Advanced | Profiles | About
                                     YOLOv8, or OpenCV HOG
 - Mouse backend ................... SendInput relative (best for games),
                                     SendInput absolute, or PyAutoGUI
-- Trigger mode .................... Always / Hold RMB / Hold X1 / Capture-location (F7)
+- Trigger mode .................... Always / Hold RMB / Hold X1 / Capture-location (F7 to arm)
+- Hotkey mode ..................... Always active, or only in fullscreen apps
 - Aim height / horizontal ......... where on the body to aim
-- Confidence / YOLO image size .... detection sensitivity / speed-vs-accuracy
+- Confidence / YOLO size / IoU .... detection sensitivity / speed-vs-accuracy / NMS
 - FOV search size ................. capture box around screen centre
-- Speed, Smoothing, Max step ...... movement feel
+- Speed, Smoothing, Max step ...... movement feel (max step is per-frame @60 FPS)
 - Shake ........................... random jitter (px) added to movement
 - Curve (Bezier), Overshoot+Settle  natural curved paths with overshoot
+- Prediction (ms) ................. aim ahead of moving targets
+- Target FPS ...................... capture-rate cap (saves CPU)
 - Deadzone, Fire radius/delay, Dwell  firing behavior
 - Lock strategy ................... nearest / highest confidence / largest / stick to first
+- Target-switch delay, Lost grace . anti-flicker between targets
 - Class filter .................... person only, or person + vehicles
 - Car mode ........................ extra smoothing for vehicle following
 - Profiles ........................ named settings, auto-saved to
-                                    %APPDATA%\HumanAimAssist\profiles.json
+                                    %APPDATA%\griefAI\profiles.json
 
-HOTKEYS: F9 toggle tracking · F10 hold-fire · F8 panic release · F7 capture-location
-Emergency stop: slam mouse into any screen corner.
+HOTKEYS: F9 toggle tracking · F10 hold-fire · F8 panic release · F7 capture-location arm/disarm
+Emergency stop: slam mouse into any screen corner, or press F8.
 
 NOTES
 - YOLOv8 by Ultralytics (AGPL-3.0); OpenCV HOG fallback (Apache-2.0).
@@ -46,8 +85,9 @@ NOTES
 - Check each program's rules — automation may violate its terms of use.
 
 PROJECT FILES
-- aim_assist.py ................... the full app (UI + detection + mouse)
-- requirements.txt ................ Python dependencies
-- build_exe.bat ................... one-click local build
-- .github/workflows/build-exe.yml . CI build + Release publishing
+- grief_ai.py ................... the full app (UI + detection + mouse + pure core)
+- tests/test_core.py .............. unit tests for settings/tracks/movement
+- requirements.txt ................ Python dependencies (pinned ranges)
+- build_exe.bat ................... one-click local build (tests + EXE)
+- .github/workflows/build-exe.yml . CI: tests + build + Release publishing
 - README.txt ...................... this file

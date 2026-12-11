@@ -1,13 +1,14 @@
-name: Build HumanAimAssist.exe
+name: Build griefAI.exe
 
 on:
   workflow_dispatch:
   push:
     branches: [main]
     paths:
-      - "aim_assist.py"
+      - "grief_ai.py"
       - "requirements.txt"
       - "build_exe.bat"
+      - "tests/test_core.py"
       - ".github/workflows/build-exe.yml"
 
 permissions:
@@ -30,9 +31,15 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt
-          python -m pip install pyinstaller
+          python -m pip install "pyinstaller>=6.0,<7"
 
-      - name: Pre-download YOLO model (bundled into EXE)
+      - name: Compile check + unit tests
+        run: |
+          python -m py_compile grief_ai.py
+          python -m unittest discover -s tests -v
+
+      - name: Pre-download YOLO model (bundled into EXE, optional)
+        continue-on-error: true
         shell: pwsh
         run: |
           python -c "from ultralytics import YOLO; YOLO('yolov8n.pt')"
@@ -40,29 +47,38 @@ jobs:
           elseif (Test-Path "yolov8n.pt") { }
           else { Write-Host "model fetch skipped (app will download on first run)" }
 
-      - name: Build HumanAimAssist.exe
-        run: >
-          python -m pyinstaller --onefile --noconsole
-          --name HumanAimAssist --collect-all ultralytics
-          --add-data "yolov8n.pt;." aim_assist.py
+      - name: Build griefAI.exe
+        shell: pwsh
+        run: |
+          $modelArg = @()
+          if (Test-Path "yolov8n.pt") { $modelArg = @("--add-data", "yolov8n.pt;.") }
+          python -m pyinstaller --onefile --noconsole --clean --noconfirm `
+            --name griefAI --collect-all ultralytics $modelArg grief_ai.py
+
+      - name: Upload EXE as workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: griefAI-exe
+          path: dist/griefAI.exe
+          if-no-files-found: error
 
       - name: Create / update GitHub Release with download link
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: HumanAimAssist PRO (latest)
+          name: griefAI PRO (latest)
           draft: false
           prerelease: false
-          files: dist/HumanAimAssist.exe
+          files: dist/griefAI.exe
           body: |
             ## Download
-            **HumanAimAssist.exe** is attached below — download it and run it. No install needed.
+            **griefAI.exe** is attached below — download it and run it. No install needed.
 
             ### Controls
-            - **F9** enable/disable tracking · **F10** hold-fire on/off · **F8** panic release · **F7** capture-location mode
-            - Sliders: speed, shake, FOV, aim height, confidence, smoothing, curve, overshoot
+            - **F9** enable/disable tracking · **F10** hold-fire on/off · **F8** panic release · **F7** capture-location arm/disarm
+            - Sliders: speed, shake, FOV, aim height, confidence, smoothing, curve, overshoot, prediction
 
             ### Notes
-            - Windows only. Needs ~a few hundred MB on first run if YOLO downloads its model.
-            - Emergency stop: slam the mouse into any screen corner.
+            - Windows only. The YOLO model is bundled when the build can fetch it; otherwise it downloads on first run.
+            - Emergency stop: slam the mouse into any screen corner, or press F8.
             - Check each program's rules — automation may violate its terms of use.

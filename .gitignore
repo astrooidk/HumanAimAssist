@@ -4,3 +4,11 @@ __pycache__/
 build/
 dist/
 *.spec
+.pytest_cache/
+
+# Downloaded YOLO weights (fetched at build/first-run time)
+*.pt
+
+# Local runtime state
+*.log
+*.tmp
