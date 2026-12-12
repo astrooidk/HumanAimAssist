@@ -8,8 +8,10 @@ dist/
 
 # Downloaded YOLO weights (fetched at build/first-run time) - except the
 # bundled custom model, which ships in the repo and inside the EXE.
+__MACOSX/
 *.pt
 !models/*.pt
+!grief_ai_legacy/models/*.pt
 
 # Local runtime state
 *.log

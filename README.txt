@@ -92,6 +92,9 @@ NOTES
 
 PROJECT FILES
 - grief_ai.py ................... the full app (UI + detection + mouse + pure core)
+- grief_ai_legacy/ .............. older project, renamed to griefAI
+                                    (capture/mouse/overlay logic + Helper UI;
+                                    see grief_ai_legacy/README.txt)
 - models/sunxds_0.8.0.pt ........ bundled custom YOLO weights (default engine)
 - tests/test_core.py .............. unit tests for settings/tracks/movement
 - requirements.txt ................ Python dependencies (pinned ranges)
