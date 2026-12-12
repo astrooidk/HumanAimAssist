@@ -1,8 +1,16 @@
 griefAI PRO v2
 Advanced human-outline mouse tracker (Windows).
 
-JUST DOWNLOAD AND RUN
-- Grab griefAI.exe from the "latest" GitHub Release (link in the repo).
+MAIN APP = grief_ai_app/ (your old project, revamped and renamed griefAI).
+Grab griefAI.zip from the "latest" GitHub Release, unzip it, and run
+griefAI.exe. Keep config.ini next to the EXE (it holds hotkeys, capture
+FPS, model, and mouse-method settings). Details: grief_ai_app/README.txt.
+
+The single-file app below (grief_ai.py) is kept as an alternate build;
+its release is "latest-singlefile".
+
+JUST DOWNLOAD AND RUN (single-file alternate)
+- Grab griefAI.exe from the "latest-singlefile" GitHub Release.
 - Double-click it. No install. The bundled custom YOLO model
   (sunxds_0.8.0.pt) ships inside the EXE; if it is ever missing the stock
   yolov8n.pt downloads on first run.
@@ -91,13 +99,15 @@ NOTES
 - Check each program's rules — automation may violate its terms of use.
 
 PROJECT FILES
-- grief_ai.py ................... the full app (UI + detection + mouse + pure core)
-- grief_ai_legacy/ .............. older project, renamed to griefAI
-                                    (capture/mouse/overlay logic + Helper UI;
-                                    see grief_ai_legacy/README.txt)
+- grief_ai_app/ ................. MAIN app: old project revamped/renamed
+                                    to griefAI (capture/mouse/overlay logic
+                                    + Helper UI; see its README.txt)
+- grief_ai.py ................... alternate single-file app (UI + detection
+                                    + mouse + pure core)
 - models/sunxds_0.8.0.pt ........ bundled custom YOLO weights (default engine)
 - tests/test_core.py .............. unit tests for settings/tracks/movement
 - requirements.txt ................ Python dependencies (pinned ranges)
 - build_exe.bat ................... one-click local build (tests + EXE)
-- .github/workflows/build-exe.yml . CI: tests + build + Release publishing
+- .github/workflows/build-exe.yml . CI: single-file app build + Release
+- .github/workflows/build-app-exe.yml . CI: MAIN app build + Release
 - README.txt ...................... this file

@@ -1,15 +1,16 @@
-griefAI Legacy (formerly Sunone Aimbot / Sunone Helper)
-======================================================
+griefAI - main app (revamped old project)
+========================================
 
-This folder is the older project, rebranded to griefAI. It is kept intact
-as the legacy/alternate build alongside the current single-file app
-(grief_ai.py at the repo root). Nothing here replaces grief_ai.py — both
-can be run; pick the one you want.
+This is the main griefAI app: the older project, revamped and renamed to
+griefAI. It sits alongside the single-file alternate build (grief_ai.py at
+the repo root) - run whichever you prefer.
 
 Run it (Windows)
 ----------------
 - Aim assistant:  run_ai.bat     (creates .venv, installs deps, runs run.py)
 - Helper UI:      run_helper.bat (FastAPI + React UI on http://127.0.0.1:8501)
+- EXE build:      built automatically by GitHub Actions - see the Releases
+                  page (griefAI.zip -> griefAI.exe, keep config.ini beside it)
 
 Run it (Linux)
 --------------
@@ -18,17 +19,15 @@ Run it (Linux)
 
 Model
 -----
-config.ini defaults to ai_model_name = sunxds_0.8.0.pt. Copy the bundled
-weights from ../models/sunxds_0.8.0.pt into this folder's models/ subfolder
-(create it if needed), or change ai_model_name to a file in models/.
+config.ini defaults to ai_model_name = sunxds_0.8.0.pt, bundled in models/
+next to this README. Change ai_model_name in config.ini to use another
+file from models/.
 
 What changed from the old project (rename + small changes only)
 ---------------------------------------------------------------
-- Visible branding, titles, and startup banner: Sunone -> griefAI.
-- Helper API/UI tokens and stream markers renamed to griefai_*
-  (SUNONE_HELPER_TOKEN is still accepted as a fallback env var).
-- Upstream version checks and "reinstall from upstream" now resolve locally
-  instead of downloading another project over these files.
+- Visible branding, titles, and startup banner: everything is griefAI now.
+- Helper API/UI tokens and stream markers are griefai_*.
+- No upstream version checks or "reinstall from upstream" downloads.
 - Upstream funding links removed from .github/FUNDING.yml.
 - .gitignore extended for local venvs, Helper UI builds, and state files.
 - Several class names, mouse backends (Arduino / GHUB / Razer), capture
@@ -43,7 +42,7 @@ Layout
 - helper_ui/ .................... React + Vite config UI (Config/Export/
                                   Train/Tests)
 - config.ini .................... all settings (capture FPS, model, hotkeys)
-- requirements.txt .............. legacy deps (superset of the root app's)
+- requirements.txt .............. deps for this app (superset of the root app's)
 
 Notes
 -----

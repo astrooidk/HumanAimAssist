@@ -11,7 +11,7 @@ dist/
 __MACOSX/
 *.pt
 !models/*.pt
-!grief_ai_legacy/models/*.pt
+!grief_ai_app/models/*.pt
 
 # Local runtime state
 *.log

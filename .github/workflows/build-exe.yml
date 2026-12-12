@@ -94,11 +94,11 @@ jobs:
       - name: Publish GitHub Release with download link
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: latest
-          name: griefAI PRO (latest)
+          tag_name: latest-singlefile
+          name: griefAI single-file (alternate build)
           draft: false
           prerelease: false
-          make_latest: "true"
+          make_latest: "false"
           fail_on_unmatched_files: true
           files: |
             dist/griefAI.exe

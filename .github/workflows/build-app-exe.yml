@@ -1,0 +1,140 @@
+name: Build griefAI.exe (revamped app)
+
+# Builds the main griefAI app (the revamped old project in grief_ai_app/)
+# into griefAI.exe plus its runtime files (config.ini, models/, DLLs, yaml
+# configs) as a downloadable zip, because the app reads/writes config.ini
+# next to itself at runtime. Folder-mode (onedir) is used on purpose:
+# --onefile would unpack next to a temp dir and config.ini edits would be
+# lost on exit. The single-file alternate app (grief_ai.py) keeps its own
+# workflow (build-exe.yml) and release tag ('latest-singlefile').
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        description: "Publish to the 'latest' GitHub Release (replaces asset)"
+        type: boolean
+        default: false
+  # Auto-build the main release whenever the app (or this workflow) changes.
+  push:
+    branches: [main]
+    paths:
+      - "grief_ai_app/**"
+      - ".github/workflows/build-app-exe.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  build-app:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - name: Check out project
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install dependencies (app requirements)
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r "grief_ai_app/requirements.txt"
+          python -m pip install "pyinstaller>=6.0,<7"
+
+      - name: Compile check (app entry points)
+        shell: pwsh
+        run: |
+          python -m py_compile `
+            "grief_ai_app/run.py" `
+            "grief_ai_app/helper_api.py"
+          python -m compileall -q "grief_ai_app/logic" "grief_ai_app/helper_modules"
+          if ($LASTEXITCODE -ne 0) { throw "compile check failed" }
+
+      - name: Build griefAI.exe (onedir)
+        shell: pwsh
+        run: |
+          $dataArgs = @(
+            "--add-data", "grief_ai_app/models;models"
+            "--add-data", "grief_ai_app/config.ini;."
+            "--add-data", "grief_ai_app/version;."
+            "--add-data", "grief_ai_app/window_names.txt;."
+            "--add-data", "grief_ai_app/logic/game.yaml;logic"
+            "--add-data", "grief_ai_app/logic/tracker.yaml;logic"
+            "--add-data", "grief_ai_app/logic/ghub_mouse.dll;logic"
+            "--add-data", "grief_ai_app/logic/rzctl.dll;logic"
+          )
+          python -m PyInstaller --onedir --console --clean --noconfirm `
+            --name griefAI `
+            --distpath dist-app --workpath build-app `
+            --collect-all ultralytics `
+            --collect-all supervision `
+            --collect-submodules logic `
+            --collect-submodules helper_modules `
+            $dataArgs `
+            "grief_ai_app/run.py"
+          if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed" }
+
+      - name: Stage runtime folder + zip
+        shell: pwsh
+        run: |
+          $appDir = "dist-app/griefAI"
+          if (-not (Test-Path "$appDir/griefAI.exe")) { throw "griefAI.exe was not produced" }
+          $exe = Get-Item "$appDir/griefAI.exe"
+          Write-Host ("griefAI.exe built: {0:N1} MB" -f ($exe.Length / 1MB))
+          # Runtime copies next to the EXE (config.ini must stay writable).
+          Copy-Item "grief_ai_app/config.ini" "$appDir/config.ini" -Force
+          if (-not (Test-Path "$appDir/models")) { New-Item -ItemType Directory "$appDir/models" | Out-Null }
+          Copy-Item "grief_ai_app/models/*" "$appDir/models/" -Force -Recurse
+          $hash = (Get-FileHash "$appDir/griefAI.exe" -Algorithm SHA256).Hash.ToLower()
+          "$hash  griefAI.exe" | Out-File -Encoding ascii "$appDir/griefAI.exe.sha256"
+          Write-Host "SHA256 $hash"
+          Compress-Archive -Path "$appDir/*" -DestinationPath "griefAI.zip" -Force
+          Get-Item "griefAI.zip" | Select-Object Name, Length | Format-Table -AutoSize
+
+      - name: Upload EXE bundle as workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: griefAI-exe
+          path: |
+            griefAI.zip
+            dist-app/griefAI/griefAI.exe.sha256
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish GitHub Release (latest)
+        if: ${{ github.event_name == 'push' || inputs.publish_release }}
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: griefAI (latest)
+          draft: false
+          prerelease: false
+          make_latest: "true"
+          fail_on_unmatched_files: true
+          files: |
+            griefAI.zip
+            dist-app/griefAI/griefAI.exe.sha256
+          body: |
+            ## Download
+            Download **griefAI.zip** below, unzip it somewhere, then double-click
+            **griefAI.exe**. Keep `config.ini` next to the EXE — the app reads
+            and writes it there (hotkeys, capture FPS, model, mouse method).
+
+            This is the revamped griefAI app (the older project, renamed and
+            cleaned up). The bundled model is `sunxds_0.8.0.pt` (see `models/`
+            next to the EXE). The single-file alternate build is published
+            under the `latest-singlefile` release.
+
+            ### Controls
+            - Aim hotkey / pause / exit / reload config: see `config.ini`
+              (defaults RightMouseButton, F3 pause, F2 exit, F4 reload)
+
+            ### Notes
+            - Windows only. A console window stays open while it runs.
+            - Emergency stop: press your exit hotkey, or close the console.
+            - Check each program's rules — automation may violate its terms of use.

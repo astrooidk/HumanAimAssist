@@ -36,7 +36,7 @@ CONFIG_LOCK = threading.RLock()
 STREAM_STATUS_PREFIX = "__GRIEFAI_HELPER_STREAM_STATUS__"
 HELPER_TOKEN_COOKIE = "griefai_helper_token"
 HELPER_TOKEN_HEADER = "x-griefai-helper-token"
-HELPER_API_TOKEN = os.environ.get("GRIEFAI_HELPER_TOKEN") or os.environ.get("SUNONE_HELPER_TOKEN") or secrets.token_urlsafe(32)
+HELPER_API_TOKEN = os.environ.get("GRIEFAI_HELPER_TOKEN") or secrets.token_urlsafe(32)
 ALLOWED_ORIGINS = ["http://127.0.0.1:8501", "http://localhost:8501"]
 SYSTEM_META_CACHE_PATH = PROJECT_DIR / ".helper_system_meta_cache.json"
 SYSTEM_META_CACHE_TTL_SECONDS = 3600
@@ -176,8 +176,7 @@ def _offline_version() -> dict[str, str | int]:
 
 
 def _online_version() -> dict[str, str | int]:
-    # griefAI is a local fork: versions come from the local version file
-    # only. (The upstream Sunone aimbot repo no longer tracks this project.)
+    # griefAI versions come from the local version file only.
     return _offline_version()
 
 
@@ -675,67 +674,9 @@ def _download_file(url: str, destination: Path) -> tuple[bool, str]:
 
 
 def _reinstall_aimbot() -> tuple[bool, str]:
-    # griefAI ships as a self-contained fork, so there is no upstream archive
-    # to reinstall from. Kept as a clear message rather than downloading a
-    # different project over these files.
-    return False, "griefAI is a local fork - update it from this repo instead of reinstalling from upstream."
-
-
-def _unused_download_reinstall() -> tuple[bool, str]:
-    archive = PROJECT_DIR / "main.zip"
-    extract_dir = PROJECT_DIR / "temp_extract"
-    repo_root = extract_dir / "sunone_aimbot-main"
-
-    ok, message = _download_file(
-        "https://github.com/SunOner/sunone_aimbot/archive/refs/heads/main.zip",
-        archive,
-    )
-    if not ok:
-        return False, message
-
-    try:
-        with zipfile.ZipFile(archive, "r") as zip_ref:
-            zip_ref.extractall(extract_dir)
-    except Exception as exc:
-        return False, f"Unpack failed: {exc}"
-
-    online_cfg = int(_online_version().get("config_version", 0) or 0)
-    offline_cfg = int(_offline_version().get("config_version", 0) or 0)
-    replace_config = online_cfg != offline_cfg
-
-    try:
-        for source_file in repo_root.rglob("*"):
-            if not source_file.is_file():
-                continue
-            relative = source_file.relative_to(repo_root)
-            if relative.as_posix() == "config.ini" and not replace_config:
-                continue
-            destination = PROJECT_DIR / relative
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            if destination.exists():
-                destination.unlink()
-            source_file.replace(destination)
-    except Exception as exc:
-        return False, f"Move files failed: {exc}"
-    finally:
-        if archive.exists():
-            archive.unlink()
-        if extract_dir.exists():
-            for item in extract_dir.rglob("*"):
-                try:
-                    if item.is_file():
-                        item.unlink()
-                except OSError:
-                    pass
-            try:
-                for item in sorted(extract_dir.rglob("*"), reverse=True):
-                    if item.is_dir():
-                        item.rmdir()
-                extract_dir.rmdir()
-            except OSError:
-                pass
-
-    return True, "Aimbot files were updated from GitHub."
+    # griefAI is self-contained: there is no upstream archive to reinstall
+    # from, and nothing is downloaded over these files.
+    return False, "griefAI is self-contained - update it from this repo instead of reinstalling from upstream."
 
 
 def _status() -> dict[str, Any]:
