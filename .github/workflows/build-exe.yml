@@ -17,6 +17,7 @@ permissions:
 jobs:
   build-exe:
     runs-on: windows-latest
+    timeout-minutes: 60
     steps:
       - name: Check out project
         uses: actions/checkout@v4
@@ -55,24 +56,44 @@ jobs:
           python -m pyinstaller --onefile --noconsole --clean --noconfirm `
             --name griefAI --collect-all ultralytics $modelArg grief_ai.py
 
+      - name: Verify EXE + write checksum
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "dist/griefAI.exe")) { throw "dist/griefAI.exe was not produced" }
+          $exe = Get-Item "dist/griefAI.exe"
+          Write-Host ("griefAI.exe built: {0:N1} MB" -f ($exe.Length / 1MB))
+          $hash = (Get-FileHash "dist/griefAI.exe" -Algorithm SHA256).Hash.ToLower()
+          "$hash  griefAI.exe" | Out-File -Encoding ascii "dist/griefAI.exe.sha256"
+          Write-Host "SHA256 $hash"
+
       - name: Upload EXE as workflow artifact
         uses: actions/upload-artifact@v4
         with:
           name: griefAI-exe
-          path: dist/griefAI.exe
+          path: |
+            dist/griefAI.exe
+            dist/griefAI.exe.sha256
           if-no-files-found: error
+          retention-days: 30
 
-      - name: Create / update GitHub Release with download link
+      - name: Publish GitHub Release with download link
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
           name: griefAI PRO (latest)
           draft: false
           prerelease: false
-          files: dist/griefAI.exe
+          make_latest: "true"
+          fail_on_unmatched_files: true
+          files: |
+            dist/griefAI.exe
+            dist/griefAI.exe.sha256
           body: |
             ## Download
             **griefAI.exe** is attached below — download it and run it. No install needed.
+
+            Verify the download if you like: `Get-FileHash griefAI.exe -Algorithm SHA256`
+            and compare it with the value in **griefAI.exe.sha256**.
 
             ### Controls
             - **F9** enable/disable tracking · **F10** hold-fire on/off · **F8** panic release · **F7** capture-location arm/disarm

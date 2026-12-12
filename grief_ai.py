@@ -152,8 +152,8 @@ VEHICLE_CLASSES = ("car", "motorcycle", "bus", "truck", "bicycle", "train")
 
 
 def snap32(n):
-    """YOLO image sizes must be multiples of 32."""
-    n = int(round(float(n) / 32.0)) * 32
+    """YOLO image sizes must be multiples of 32 (rounded up, never down)."""
+    n = int(math.ceil(float(n) / 32.0)) * 32
     return max(224, min(1280, n))
 
 

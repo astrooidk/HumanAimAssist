@@ -192,11 +192,11 @@ class TestMovement(unittest.TestCase):
     def test_new_track_resets_state(self):
         mc = aa.MovementController()
         st = settings(overshoot=0.0)
-        mc.step(0, 0, 500, 0, tid=1, dt=1 / 60, st=st)
+        mc.step(0, 0, 500, 0, track_id=1, dt=1 / 60, st=st)
         self.assertIsNotNone(mc.smoothed)
         first_smoothed = mc.smoothed[0]
         self.assertGreater(first_smoothed, 0)
-        mc.step(0, 0, 500, 0, tid=2, dt=1 / 60, st=st)
+        mc.step(0, 0, 500, 0, track_id=2, dt=1 / 60, st=st)
         self.assertEqual(mc.track_id, 2)
         # Smoothed point restarted at the cursor for the new acquisition, so
         # one step toward the same goal lands at the same place as the first.
