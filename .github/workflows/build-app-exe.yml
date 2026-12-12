@@ -39,10 +39,14 @@ jobs:
           python-version: "3.11"
           cache: pip
 
-      - name: Install dependencies (app requirements)
+      - name: Install dependencies (app requirements, CPU torch)
         shell: pwsh
         run: |
           python -m pip install --upgrade pip
+          # CPU-only torch: the default wheel bundles ~2 GB of CUDA libs that
+          # this build never uses (GPU users keep their own torch via
+          # run_ai.bat). This is the single biggest size win available.
+          python -m pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cpu
           python -m pip install -r "grief_ai_app/requirements.txt"
           python -m pip install "pyinstaller>=6.0,<7"
 
@@ -75,6 +79,18 @@ jobs:
             --collect-all supervision `
             --collect-submodules logic `
             --collect-submodules helper_modules `
+            --exclude-module tkinter `
+            --exclude-module matplotlib `
+            --exclude-module pandas `
+            --exclude-module IPython `
+            --exclude-module jupyter `
+            --exclude-module notebook `
+            --exclude-module wx `
+            --exclude-module PyQt5 `
+            --exclude-module PyQt6 `
+            --exclude-module PySide2 `
+            --exclude-module PySide6 `
+            --exclude-module tensorrt `
             $dataArgs `
             "grief_ai_app/run.py"
           if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed" }
@@ -90,6 +106,15 @@ jobs:
           Copy-Item "grief_ai_app/config.ini" "$appDir/config.ini" -Force
           if (-not (Test-Path "$appDir/models")) { New-Item -ItemType Directory "$appDir/models" | Out-Null }
           Copy-Item "grief_ai_app/models/*" "$appDir/models/" -Force -Recurse
+          # The Helper's bundled test video is referenced by helper_api.py;
+          # keep it so the Tests tab still works from the frozen build.
+          New-Item -ItemType Directory "$appDir/media/tests" -Force | Out-Null
+          Copy-Item "grief_ai_app/media/tests/test_det.mp4" "$appDir/media/tests/test_det.mp4" -Force
+          # Report the biggest bundled libraries so size regressions are visible.
+          Write-Host "Largest files in the bundle:"
+          Get-ChildItem -Recurse -File "$appDir" |
+            Sort-Object Length -Descending | Select-Object -First 15 FullName, @{Name="MB";Expression={[math]::Round($_.Length/1MB,1)}} |
+            Format-Table -AutoSize
           $hash = (Get-FileHash "$appDir/griefAI.exe" -Algorithm SHA256).Hash.ToLower()
           "$hash  griefAI.exe" | Out-File -Encoding ascii "$appDir/griefAI.exe.sha256"
           Write-Host "SHA256 $hash"

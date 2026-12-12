@@ -31,6 +31,9 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
+          # CPU-only torch for the bundle: far smaller than the default CUDA
+          # wheel (the app falls back to OpenCV HOG without a GPU anyway).
+          python -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
           python -m pip install -r requirements.txt
           python -m pip install "pyinstaller>=6.0,<7"
 
@@ -69,7 +72,20 @@ jobs:
             $modelArg = @("--add-data", "models/sunxds_0.8.0.pt;models")
           }
           python -m PyInstaller --onefile --noconsole --clean --noconfirm `
-            --name griefAI --collect-all ultralytics $modelArg grief_ai.py
+            --name griefAI --collect-all ultralytics $modelArg `
+            --exclude-module tkinter `
+            --exclude-module matplotlib `
+            --exclude-module pandas `
+            --exclude-module IPython `
+            --exclude-module jupyter `
+            --exclude-module notebook `
+            --exclude-module wx `
+            --exclude-module PyQt5 `
+            --exclude-module PyQt6 `
+            --exclude-module PySide2 `
+            --exclude-module PySide6 `
+            --exclude-module tensorrt `
+            grief_ai.py
 
       - name: Verify EXE + write checksum
         shell: pwsh
