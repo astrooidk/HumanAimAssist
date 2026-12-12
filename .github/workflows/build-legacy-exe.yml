@@ -14,6 +14,13 @@ on:
         description: "Publish to the 'legacy' GitHub Release (replaces asset)"
         type: boolean
         default: false
+  # Auto-build the rebranded release whenever the legacy app (or this
+  # workflow) changes on main, and publish it to the 'legacy' release.
+  push:
+    branches: [main]
+    paths:
+      - "grief_ai_legacy/**"
+      - ".github/workflows/build-legacy-exe.yml"
 
 permissions:
   contents: write
@@ -100,7 +107,7 @@ jobs:
           retention-days: 30
 
       - name: Publish GitHub Release (legacy)
-        if: ${{ inputs.publish_release }}
+        if: ${{ github.event_name == 'push' || inputs.publish_release }}
         uses: softprops/action-gh-release@v2
         with:
           tag_name: legacy
