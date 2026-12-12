@@ -36,7 +36,7 @@ if not exist yolov8n.pt (
 
 echo.
 echo Building griefAI.exe ...
-python -m pyinstaller --onefile --noconsole --clean --noconfirm ^
+python -m PyInstaller --onefile --noconsole --clean --noconfirm ^
   --name griefAI --collect-all ultralytics %MODEL_ARG% grief_ai.py || goto :fail
 
 echo.

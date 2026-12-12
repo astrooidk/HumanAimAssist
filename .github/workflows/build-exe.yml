@@ -53,7 +53,7 @@ jobs:
         run: |
           $modelArg = @()
           if (Test-Path "yolov8n.pt") { $modelArg = @("--add-data", "yolov8n.pt;.") }
-          python -m pyinstaller --onefile --noconsole --clean --noconfirm `
+          python -m PyInstaller --onefile --noconsole --clean --noconfirm `
             --name griefAI --collect-all ultralytics $modelArg grief_ai.py
 
       - name: Verify EXE + write checksum
