@@ -272,9 +272,20 @@ class TestYoloClasses(unittest.TestCase):
         return d
 
     def test_stock_coco_person_only(self):
-        d = self.detector({0: "person", 1: "bicycle", 2: "car", 3: "motorcycle"})
+        # A COCO-sized (80-class) label set: person only, or person+vehicles.
+        coco = {0: "person", 1: "bicycle", 2: "car", 3: "motorcycle",
+                5: "bus", 6: "train", 7: "truck"}
+        coco.update({i: f"thing{i}" for i in range(8, 80)})
+        d = self.detector(coco)
         self.assertEqual(d._wanted_classes("Person only"), [0])
-        self.assertEqual(d._wanted_classes("Person + vehicles"), [0, 2, 3])
+        self.assertEqual(d._wanted_classes("Person + vehicles"),
+                         [0, 1, 2, 3, 5, 6, 7])
+
+    def test_small_custom_model_vehicles_not_trusted(self):
+        # A 4-class custom model naming a class "bicycle" must NOT treat it
+        # as a vehicle: custom label sets are trusted as targets instead.
+        d = self.detector({0: "person", 1: "bicycle", 2: "car", 3: "motorcycle"})
+        self.assertEqual(d._wanted_classes("Person + vehicles"), [0])
 
     def test_custom_single_class_model(self):
         # A fine-tuned model may have just its target class, named anything.

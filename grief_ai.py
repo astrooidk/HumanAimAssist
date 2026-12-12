@@ -746,7 +746,7 @@ class YoloDetector:
     """
 
     PERSON_ALIASES = {"person", "people", "human", "man", "woman", "player",
-                      "enemy", "target", "character", "body", "soldier"}
+                      "enemy", "target", "character", "soldier"}
 
     def __init__(self, model_name=None):
         # None -> bundled default (or --model / $GRIEFYOLO_MODEL at app level)
@@ -792,12 +792,16 @@ class YoloDetector:
         Names unknown (empty dict) assumed COCO ids, as before.
         """
         want_vehicles = class_filter == "Person + vehicles"
+        # A full COCO label set (>=20 names) is the stock model; a small label
+        # set is custom-trained, where "bicycle"/"train" etc. may not mean
+        # vehicles at all. Only trust vehicle names on a COCO-sized model.
+        is_coco_sized = len(self.names) >= 20
         wanted = set()
         for cid, name in self.names.items():
             lname = str(name).lower().strip()
             if lname in self.PERSON_ALIASES:
                 wanted.add(int(cid))
-            elif want_vehicles and lname in VEHICLE_CLASSES:
+            elif want_vehicles and is_coco_sized and lname in VEHICLE_CLASSES:
                 wanted.add(int(cid))
         if wanted:
             return sorted(wanted)
