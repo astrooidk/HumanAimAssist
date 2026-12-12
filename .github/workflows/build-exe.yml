@@ -39,20 +39,35 @@ jobs:
           python -m py_compile grief_ai.py
           python -m unittest discover -s tests -v
 
-      - name: Pre-download YOLO model (bundled into EXE, optional)
+      - name: Stage YOLO model (bundled custom model, else yolov8n fallback)
         continue-on-error: true
         shell: pwsh
         run: |
-          python -c "from ultralytics import YOLO; YOLO('yolov8n.pt')"
-          if (Test-Path "$env:USERPROFILE\yolov8n.pt") { Copy-Item "$env:USERPROFILE\yolov8n.pt" "yolov8n.pt" -Force }
-          elseif (Test-Path "yolov8n.pt") { }
-          else { Write-Host "model fetch skipped (app will download on first run)" }
+          $modelArg = @()
+          if (Test-Path "models/sunxds_0.8.0.pt") {
+            Write-Host "bundling custom model models/sunxds_0.8.0.pt"
+            $modelArg = @("--add-data", "models/sunxds_0.8.0.pt;models")
+          } else {
+            python -c "from ultralytics import YOLO; YOLO('yolov8n.pt')"
+            if (Test-Path "$env:USERPROFILE\yolov8n.pt") { Copy-Item "$env:USERPROFILE\yolov8n.pt" "yolov8n.pt" -Force }
+            elseif (Test-Path "yolov8n.pt") { }
+            else { Write-Host "model fetch skipped (app will download on first run)" }
+            if (Test-Path "yolov8n.pt") { $modelArg = @("--add-data", "yolov8n.pt;.") }
+          }
+          $modelArg -join "`n" | Out-File -Encoding ascii model_arg.txt
+          Get-Content model_arg.txt | Write-Host
 
       - name: Build griefAI.exe
         shell: pwsh
         run: |
           $modelArg = @()
-          if (Test-Path "yolov8n.pt") { $modelArg = @("--add-data", "yolov8n.pt;.") }
+          $saved = (Get-Content model_arg.txt -ErrorAction SilentlyContinue) -join "`n"
+          if ($saved) { $modelArg = $saved -split "`n" | Where-Object { $_ } }
+          # Belt and braces: the bundled custom model in the repo always ships,
+          # even if the pre-download step above was skipped.
+          if ((Test-Path "models/sunxds_0.8.0.pt") -and ($modelArg -notcontains "--add-data")) {
+            $modelArg = @("--add-data", "models/sunxds_0.8.0.pt;models")
+          }
           python -m PyInstaller --onefile --noconsole --clean --noconfirm `
             --name griefAI --collect-all ultralytics $modelArg grief_ai.py
 
@@ -100,6 +115,6 @@ jobs:
             - Sliders: speed, shake, FOV, aim height, confidence, smoothing, curve, overshoot, prediction
 
             ### Notes
-            - Windows only. The YOLO model is bundled when the build can fetch it; otherwise it downloads on first run.
+            - Windows only. The bundled custom YOLO model (sunxds_0.8.0.pt) ships inside the EXE; override with `--model <path>` or the `GRIEFYOLO_MODEL` env var.
             - Emergency stop: slam the mouse into any screen corner, or press F8.
             - Check each program's rules — automation may violate its terms of use.

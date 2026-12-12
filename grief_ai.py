@@ -2,9 +2,11 @@
 griefAI PRO v2 - advanced human-outline mouse tracker (Windows).
 
 Detection engines:
-  AUTO   - ultralytics YOLOv8 (person class) when installed; falls back to
-           the built-in OpenCV HOG people detector. YOLO was developed by
-           Ultralytics (AGPL-3.0). The HOG detector is part of OpenCV (Apache-2.0).
+  AUTO   - ultralytics YOLO (bundled custom model models/sunxds_0.8.0.pt by
+           default; override with --model <path> or $GRIEFYOLO_MODEL) when
+           installed; falls back to the built-in OpenCV HOG people detector.
+           YOLO was developed by Ultralytics (AGPL-3.0). The HOG detector is
+           part of OpenCV (Apache-2.0).
 Movement: dt-correct exponential smoothing, per-acquisition Bezier curve,
            overshoot + settle, velocity prediction, randomized shake.
 Input backends: humanized relative SendInput (default, games), absolute
@@ -132,10 +134,36 @@ RANGES = {
     "deadzone": (0.0, 40.0), "fire_radius": (5.0, 400.0),
     "fire_delay": (0.0, 1.0), "dwell": (0.0, 1.5),
     "target_switch_ms": (0.0, 800.0), "predict_ms": (0.0, 250.0),
-    "lost_grace_ms": (0.0, 600.0), "target_fps": (15, 300),
+    "lost_grace_ms": (0.0, 600.0), "target_fps": (0, 300),  # 0 = no cap (∞)
 }
 
 INT_KEYS = {"fov", "imgsz", "target_fps"}
+
+# Preset capture-rate caps offered next to the FPS slider. A target of 0 (or
+# None in a hand-written profile) means "as fast as capture+detection allows".
+FPS_PRESETS = (30, 60, 120, 144, 240, 0)
+
+
+def fps_frame_budget(fps):
+    """Seconds allowed per frame for a target FPS; None means uncapped.
+
+    This is the single source of truth for the pacing sleep, so the value the
+    user picks in the UI is exactly the value the worker loop waits on.
+    """
+    try:
+        fps = float(fps)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(fps) or fps <= 0:
+        return None
+    return 1.0 / min(fps, float(RANGES["target_fps"][1]))
+
+
+def _fps_sleep(fps):
+    """Seconds to sleep for this cap (0.03 s floor when uncapped/idle)."""
+    budget = fps_frame_budget(fps)
+    return budget if budget is not None else 0.03
+
 
 ENUMS = {
     "engine": {"AUTO", "YOLOv8", "OpenCV HOG"},
@@ -621,16 +649,61 @@ def choose_monitor(monitors, x, y):
 
 
 def _resource_path(name):
+    """Find a bundled/data file next to the script, in models/, or in the EXE."""
     candidates = []
     meipass = getattr(sys, "_MEIPASS", None)
     if meipass:
         candidates.append(os.path.join(meipass, name))
-    candidates.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), name))
+        candidates.append(os.path.join(meipass, "models", name))
+    here = os.path.dirname(os.path.abspath(__file__))
+    candidates.append(os.path.join(here, name))
+    candidates.append(os.path.join(here, "models", name))
     candidates.append(os.path.join(os.getcwd(), name))
     for path in candidates:
         if os.path.exists(path):
             return path
     return name
+
+
+# Default weights: the project-bundled custom model (models/sunxds_0.8.0.pt),
+# with the stock yolov8n.pt as an auto-downloaded fallback.
+DEFAULT_MODEL = "sunxds_0.8.0.pt"
+FALLBACK_MODEL = "yolov8n.pt"
+
+
+def resolve_model_path(requested=None):
+    """Resolve the weights to load, in priority order.
+
+    1. an existing file for an explicit request (--model / env / ctor arg)
+    2. the bundled custom model (models/sunxds_0.8.0.pt, or at the EXE root)
+    3. the stock yolov8n.pt name (ultralytics auto-downloads it)
+    A requested path that contains a separator and doesn't exist is returned
+    unchanged so the load error names exactly what was asked for.
+    """
+    if requested:
+        found = _resource_path(str(requested))
+        if found != str(requested) or os.path.exists(found):
+            return found
+        if os.path.sep in str(requested) or ":" in str(requested):
+            return str(requested)
+    bundled = _resource_path(DEFAULT_MODEL)
+    if os.path.exists(bundled):
+        return bundled
+    if requested:
+        return str(requested)
+    return _resource_path(FALLBACK_MODEL)
+
+
+def _initial_model_name(argv=None):
+    """Model selection for the app: --model <path> > $GRIEFYOLO_MODEL > bundled."""
+    args = list(sys.argv[1:] if argv is None else argv)
+    for i, arg in enumerate(args):
+        if arg == "--model" and i + 1 < len(args):
+            return args[i + 1]
+        if arg.startswith("--model="):
+            return arg.split("=", 1)[1]
+    env = os.environ.get("GRIEFYOLO_MODEL", "").strip()
+    return env or DEFAULT_MODEL
 
 
 # --------------------------------------------------------------------------
@@ -664,15 +737,26 @@ class HogDetector:
 
 
 class YoloDetector:
-    """Lazy YOLO loader with backoff (never retries every frame)."""
+    """Lazy YOLO loader with backoff (never retries every frame).
 
-    def __init__(self, model_name="yolov8n.pt"):
-        self.model_name = model_name
+    Loads the bundled custom model (sunxds_0.8.0.pt) by default. Because a
+    fine-tuned model's class names need not include COCO's "person", unknown
+    or person-like names fall back to using every class the model knows —
+    _wanted_classes() documents the matching rules.
+    """
+
+    PERSON_ALIASES = {"person", "people", "human", "man", "woman", "player",
+                      "enemy", "target", "character", "body", "soldier"}
+
+    def __init__(self, model_name=None):
+        # None -> bundled default (or --model / $GRIEFYOLO_MODEL at app level)
+        self.model_name = model_name or DEFAULT_MODEL
         self.model = None
         self.names = {}
         self.last_try = 0.0
         self.last_error = ""
         self.retry_s = 15.0
+        self.loaded_path = ""
 
     def ensure(self, now=None):
         now = time.perf_counter() if now is None else now
@@ -681,12 +765,14 @@ class YoloDetector:
         if now - self.last_try < self.retry_s:
             return False
         self.last_try = now
+        path = resolve_model_path(self.model_name)
         try:
             from ultralytics import YOLO
-            self.model = YOLO(_resource_path(self.model_name))
+            self.model = YOLO(path)
             self.names = dict(self.model.names or {})
+            self.loaded_path = path
             self.last_error = ""
-            LOG.info("YOLO model loaded (%s)", self.model_name)
+            LOG.info("YOLO model loaded (%s) classes=%s", path, self.names)
             return True
         except Exception as exc:
             self.last_error = str(exc)
@@ -694,15 +780,31 @@ class YoloDetector:
             return False
 
     def _wanted_classes(self, class_filter):
+        """Class ids to keep, reconciling the filter with this model's names.
+
+        stock yolov8n (COCO): "person" (+ vehicles when asked). Custom models
+        often rename the target class (player/enemy/human...) or ship a single
+        class, so:
+          * any name in PERSON_ALIASES counts as a person;
+          * vehicles are added only when the filter asks for them;
+          * if nothing matches, keep every class the model knows — a custom
+            single-purpose detector's classes are by definition its targets.
+        Names unknown (empty dict) assumed COCO ids, as before.
+        """
+        want_vehicles = class_filter == "Person + vehicles"
         wanted = set()
         for cid, name in self.names.items():
-            lname = str(name).lower()
-            if lname == "person" or (class_filter == "Person + vehicles"
-                                     and lname in VEHICLE_CLASSES):
+            lname = str(name).lower().strip()
+            if lname in self.PERSON_ALIASES:
                 wanted.add(int(cid))
-        if not wanted:  # names unknown: COCO ids (person=0, vehicles below)
-            wanted = {0} if class_filter != "Person + vehicles" else {0, 1, 2, 3, 5, 6, 7}
-        return sorted(wanted)
+            elif want_vehicles and lname in VEHICLE_CLASSES:
+                wanted.add(int(cid))
+        if wanted:
+            return sorted(wanted)
+        if self.names:  # custom model, no known labels: trust all its classes
+            return sorted(int(cid) for cid in self.names)
+        # names unknown: COCO ids (person=0, vehicles below)
+        return [0] if not want_vehicles else [0, 1, 2, 3, 5, 6, 7]
 
     def detect(self, rgb, st, now=None):
         """Return detections, or None when YOLO is unavailable (use fallback)."""
@@ -747,6 +849,7 @@ class TrackerApp:
         self.mouse_down = False
         self.status_text = "Starting detector..."
         self._fps = 0.0
+        self._fps_target_label = "120"  # set from settings; avoids "0 FPS"
         self._det_ms = 0.0
         self._cap_ms = 0.0
         self._n_targets = 0
@@ -898,6 +1001,45 @@ class TrackerApp:
         ttk.Checkbutton(parent, text=label, variable=self.vars[key],
                         style="Card.TCheckbutton").pack(anchor="w", padx=10, pady=2)
 
+    def _fps_control(self, parent):
+        """Target-FPS slider + presets + no-cap toggle (single var: target_fps).
+
+        The slider spans the same range validation allows (15-300); the
+        separate 'No cap' checkbox stores 0, which the worker treats as
+        uncapped. Presets cover the values people actually pick. Changes land
+        in the lock-protected snapshot via the var trace, so the worker picks
+        the new rate up on its very next frame with no restart.
+        """
+        row = ttk.Frame(parent, style="Card.TFrame")
+        row.pack(fill="x", padx=10, pady=1)
+        ttk.Label(row, text="Target FPS (capture cap)", width=30,
+                  style="Card.TLabel").pack(side="left")
+        var = self.vars["target_fps"]
+        ttk.Scale(row, from_=15, to=300, variable=var, orient="horizontal",
+                  length=210).pack(side="left", fill="x", expand=True)
+        val = ttk.Label(row, width=7, style="Card.TLabel")
+        val.pack(side="left")
+
+        def upd(*_):
+            try:
+                n = int(round(float(var.get())))
+                val.config(text="No cap" if n <= 0 else f"{n}")
+            except Exception:
+                pass
+        var.trace_add("write", upd)
+        upd()
+
+        row2 = ttk.Frame(parent, style="Card.TFrame")
+        row2.pack(fill="x", padx=10, pady=(0, 2))
+        ttk.Label(row2, text="", width=30, style="Card.TLabel").pack(side="left")
+        for fps in FPS_PRESETS:
+            label = "No cap" if fps == 0 else str(fps)
+            ttk.Button(row2, text=label, width=6,
+                       command=lambda f=fps: var.set(f)).pack(side="left", padx=2)
+        ttk.Label(row2, text="live FPS shown in the header; "
+                             "lower = less CPU, higher = lower latency",
+                  style="Card.TLabel").pack(side="left", padx=4)
+
     def _combo(self, parent, label, key, options):
         row = ttk.Frame(parent, style="Card.TFrame")
         row.pack(fill="x", padx=10, pady=2)
@@ -990,6 +1132,7 @@ class TrackerApp:
         self._slider(s, "YOLO NMS IoU", "iou", 0.1, 0.85, "{:.2f}")
         self._slider(s, "FOV search size (px)", "fov", 200, 1600, "{:.0f}")
         self._check(s, "Draw FOV box (debug)", "show_fov_box")
+        self._fps_control(s)
 
         # Advanced tab
         s = self._section(tab_adv, "Movement")
@@ -1000,7 +1143,6 @@ class TrackerApp:
         self._slider(s, "Curve (Bezier amount)", "bezier", 0.0, 1.0, "{:.2f}")
         self._slider(s, "Overshoot", "overshoot", 0.0, 0.5, "{:.2f}")
         self._slider(s, "Velocity prediction (ms)", "predict_ms", 0.0, 200.0, "{:.0f}")
-        self._slider(s, "Target FPS (capture cap)", "target_fps", 30, 240, "{:.0f}")
         self._check(s, "Settle after overshoot", "settle")
         self._check(s, "Car mode (smoother vehicle following)", "car_mode")
 
@@ -1244,8 +1386,14 @@ class TrackerApp:
         else:
             color = self.ACCENT
         self.status_label.config(text=text, foreground=color)
+        try:
+            _t = int(round(float(self.vars["target_fps"].get())))
+            self._fps_target_label = "no cap" if _t <= 0 else str(_t)
+        except Exception:
+            pass
         self.stats_label.config(
-            text=f"{self._fps:.0f} FPS  •  capture {self._cap_ms:.0f} ms  •  "
+            text=f"{self._fps:.0f} FPS (target {self._fps_target_label})  •  "
+                 f"capture {self._cap_ms:.0f} ms  •  "
                  f"detect {self._det_ms:.0f} ms  •  targets {self._n_targets}  •  "
                  f"engine {self._engine_label}  •  lock #{self._lock_label}  •  "
                  f"profile: {self._profile_name}")
@@ -1296,7 +1444,7 @@ class TrackerApp:
             return
 
         hog = HogDetector()
-        yolo = YoloDetector()
+        yolo = YoloDetector(_initial_model_name())
         engine_req = None
         self._engine_label = "OpenCV HOG"
         movement = MovementController()
@@ -1353,7 +1501,9 @@ class TrackerApp:
                     v = {**snap, **pending}
                 f7_edge = self._press("f7", 0x76, hot)
 
-                frame_budget = 1.0 / max(15.0, float(v.get("target_fps", 120)))
+                budget = fps_frame_budget(v.get("target_fps", 120))
+                # Back-compat: some code/tests expect a numeric frame_budget.
+                frame_budget = budget if budget is not None else 0.0
 
                 if not v["enabled"]:
                     self._release()
@@ -1367,7 +1517,10 @@ class TrackerApp:
                         self.status_text = "OFF — press F9 or tick Enable tracking"
                     self._n_targets = 0
                     self._lock_label = "-"
-                    time.sleep(0.03)
+                    if budget is not None:  # idle-pace by the chosen cap, not 33 FPS
+                        time.sleep(budget)
+                    else:
+                        time.sleep(0.03)
                     last_frame_t = time.perf_counter()
                     continue
                 panic_latched = False
@@ -1409,7 +1562,8 @@ class TrackerApp:
                     if not fs_cache[0]:
                         self._release()
                         self.status_text = f"{self._engine_label} — foreground app is not fullscreen"
-                        time.sleep(frame_budget)
+                        if budget is not None:
+                            time.sleep(budget)
                         last_frame_t = time.perf_counter()
                         continue
 
@@ -1429,7 +1583,8 @@ class TrackerApp:
                     self._release()
                     on_target_since = 0.0
                     self.status_text = f"{self._engine_label} — trigger held off ({trig})"
-                    time.sleep(min(frame_budget, 0.01))
+                    if budget is not None:  # poll the trigger at the chosen rate
+                        time.sleep(budget)
                     last_frame_t = time.perf_counter()
                     continue
 
@@ -1596,9 +1751,10 @@ class TrackerApp:
                 fps_count = 0
                 fps_start = now2
             elapsed = time.perf_counter() - frame_start
-            remaining = frame_budget - elapsed
-            if remaining > 0:
-                time.sleep(min(remaining, 0.05))
+            if frame_budget > 0:
+                remaining = frame_budget - elapsed
+                if remaining > 0:
+                    time.sleep(remaining)  # full wait: low caps (e.g. 15 FPS) must hold
 
 
 def main():

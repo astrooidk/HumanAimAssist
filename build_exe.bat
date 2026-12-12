@@ -1,8 +1,8 @@
 @echo off
-rem Local build: installs requirements.txt, optionally fetches yolov8n.pt,
-rem runs the unit tests, then packages grief_ai.py into
-rem dist\griefAI.exe. Same build runs on GitHub Actions via
-rem .github\workflows\build-exe.yml
+rem Local build: installs requirements.txt, bundles the custom model in
+rem models\sunxds_0.8.0.pt (else fetches yolov8n.pt), runs the unit tests,
+rem then packages grief_ai.py into dist\griefAI.exe. Same build runs on
+rem GitHub Actions via .github\workflows\build-exe.yml
 setlocal
 cd /d "%~dp0"
 
@@ -25,13 +25,18 @@ python -m py_compile grief_ai.py || goto :fail
 python -m unittest discover -s tests -v || goto :fail
 
 echo.
-echo Fetching YOLO model (yolov8n.pt) to bundle (optional)...
-python -c "from ultralytics import YOLO; YOLO('yolov8n.pt')"
-if not exist yolov8n.pt (
-  echo [WARN] yolov8n.pt not downloaded - the EXE will fetch it on first run.
-  set "MODEL_ARG="
+echo Staging YOLO model to bundle...
+if exist models\sunxds_0.8.0.pt (
+  echo Bundling custom model models\sunxds_0.8.0.pt
+  set "MODEL_ARG=--add-data models\sunxds_0.8.0.pt;models"
 ) else (
-  set "MODEL_ARG=--add-data yolov8n.pt;."
+  python -c "from ultralytics import YOLO; YOLO('yolov8n.pt')"
+  if not exist yolov8n.pt (
+    echo [WARN] yolov8n.pt not downloaded - the EXE will fetch it on first run.
+    set "MODEL_ARG="
+  ) else (
+    set "MODEL_ARG=--add-data yolov8n.pt;."
+  )
 )
 
 echo.

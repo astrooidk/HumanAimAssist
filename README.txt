@@ -3,12 +3,13 @@ Advanced human-outline mouse tracker (Windows).
 
 JUST DOWNLOAD AND RUN
 - Grab griefAI.exe from the "latest" GitHub Release (link in the repo).
-- Double-click it. No install. The YOLO model is bundled when available;
-  otherwise the first run downloads it.
+- Double-click it. No install. The bundled custom YOLO model
+  (sunxds_0.8.0.pt) ships inside the EXE; if it is ever missing the stock
+  yolov8n.pt downloads on first run.
 
 BUILD IT YOURSELF
-1. Put grief_ai.py, requirements.txt, build_exe.bat and the tests folder
-   in one folder (or clone the repo).
+1. Put grief_ai.py, requirements.txt, build_exe.bat, the tests folder and
+   the models folder (with sunxds_0.8.0.pt) in one folder (or clone the repo).
 2. Double-click build_exe.bat (needs Python 3.9+). It installs dependencies,
    runs the unit tests, and builds the EXE.
 3. griefAI.exe appears in the dist folder.
@@ -63,11 +64,16 @@ UI tabs: Tracking | Advanced | Profiles | About
 - Aim height / horizontal ......... where on the body to aim
 - Confidence / YOLO size / IoU .... detection sensitivity / speed-vs-accuracy / NMS
 - FOV search size ................. capture box around screen centre
+- Target FPS (Tracking tab, Aim) .. adjustable capture-rate cap: slider
+                                    15-300 FPS (live, no restart), presets
+                                    30/60/120/144/240, or No cap for
+                                    maximum rate. Header shows live FPS
+                                    next to the target. Lower saves CPU;
+                                    higher lowers latency.
 - Speed, Smoothing, Max step ...... movement feel (max step is per-frame @60 FPS)
 - Shake ........................... random jitter (px) added to movement
 - Curve (Bezier), Overshoot+Settle  natural curved paths with overshoot
 - Prediction (ms) ................. aim ahead of moving targets
-- Target FPS ...................... capture-rate cap (saves CPU)
 - Deadzone, Fire radius/delay, Dwell  firing behavior
 - Lock strategy ................... nearest / highest confidence / largest / stick to first
 - Target-switch delay, Lost grace . anti-flicker between targets
@@ -86,6 +92,7 @@ NOTES
 
 PROJECT FILES
 - grief_ai.py ................... the full app (UI + detection + mouse + pure core)
+- models/sunxds_0.8.0.pt ........ bundled custom YOLO weights (default engine)
 - tests/test_core.py .............. unit tests for settings/tracks/movement
 - requirements.txt ................ Python dependencies (pinned ranges)
 - build_exe.bat ................... one-click local build (tests + EXE)

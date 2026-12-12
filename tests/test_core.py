@@ -55,6 +55,26 @@ class TestClampSettings(unittest.TestCase):
         self.assertEqual(settings(imgsz=9999)["imgsz"], 1280)
         self.assertEqual(aa.snap32(100), 224)
 
+    def test_target_fps_adjustable(self):
+        # The user-facing FPS control: in-range values pass through, out-of-
+        # range values clamp, and 0 (No cap) is preserved rather than coerced.
+        for fps in (15, 30, 60, 120, 144, 240, 300):
+            self.assertEqual(settings(target_fps=fps)["target_fps"], fps)
+        self.assertEqual(settings(target_fps=0)["target_fps"], 0)
+        self.assertEqual(settings(target_fps=9999)["target_fps"], 300)
+        self.assertEqual(settings(target_fps=-50)["target_fps"], 0)
+        self.assertEqual(settings(target_fps="90")["target_fps"], 90)
+        self.assertIn(0, aa.FPS_PRESETS)  # "No cap" preset exists
+
+    def test_fps_frame_budget(self):
+        self.assertAlmostEqual(aa.fps_frame_budget(60), 1.0 / 60)
+        self.assertAlmostEqual(aa.fps_frame_budget(30), 1.0 / 30)
+        self.assertIsNone(aa.fps_frame_budget(0))      # no cap
+        self.assertIsNone(aa.fps_frame_budget(None))   # no cap
+        self.assertIsNone(aa.fps_frame_budget("fast"))
+        # Oversized values are clamped to the validated maximum.
+        self.assertAlmostEqual(aa.fps_frame_budget(9999), 1.0 / 300)
+
     def test_old_profile_missing_new_keys_upgrades(self):
         old = {"speed": 30.0, "fov": 500}  # v1-era profile
         out = aa.clamp_settings(old)
@@ -240,6 +260,60 @@ class TestMonitorChoice(unittest.TestCase):
         self.assertEqual(aa.choose_monitor(mons, 2500, 100)["width"], 2560)
         self.assertEqual(aa.choose_monitor(mons, -100, 100)["left"], -1920)
         self.assertEqual(aa.choose_monitor([], 0, 0)["width"], 1920)
+
+
+class TestYoloClasses(unittest.TestCase):
+    """_wanted_classes must cope with COCO and with a custom-trained model
+    whose class names/label count differ from the stock yolov8n."""
+
+    def detector(self, names):
+        d = aa.YoloDetector("sunxds_0.8.0.pt")
+        d.names = names
+        return d
+
+    def test_stock_coco_person_only(self):
+        d = self.detector({0: "person", 1: "bicycle", 2: "car", 3: "motorcycle"})
+        self.assertEqual(d._wanted_classes("Person only"), [0])
+        self.assertEqual(d._wanted_classes("Person + vehicles"), [0, 2, 3])
+
+    def test_custom_single_class_model(self):
+        # A fine-tuned model may have just its target class, named anything.
+        d = self.detector({0: "enemy"})
+        self.assertEqual(d._wanted_classes("Person only"), [0])
+
+    def test_custom_unknown_labels_fall_back_to_all(self):
+        d = self.detector({0: "head", 1: "body"})
+        self.assertEqual(d._wanted_classes("Person only"), [0, 1])
+
+    def test_custom_person_alias(self):
+        d = self.detector({0: "player", 1: "weapon"})
+        self.assertEqual(d._wanted_classes("Person only"), [0])
+
+    def test_unknown_names_use_coco_ids(self):
+        d = self.detector({})
+        self.assertEqual(d._wanted_classes("Person only"), [0])
+        self.assertEqual(d._wanted_classes("Person + vehicles"),
+                         [0, 1, 2, 3, 5, 6, 7])
+
+
+class TestModelResolution(unittest.TestCase):
+    def test_default_model_is_bundled_custom_weights(self):
+        self.assertEqual(aa.DEFAULT_MODEL, "sunxds_0.8.0.pt")
+
+    def test_initial_model_name_precedence(self):
+        self.assertEqual(aa._initial_model_name([]), aa.DEFAULT_MODEL)
+        self.assertEqual(aa._initial_model_name(["--model", "x.pt"]), "x.pt")
+        self.assertEqual(aa._initial_model_name(["--model=y.pt"]), "y.pt")
+
+    def test_resolve_explicit_missing_path_passes_through(self):
+        missing = os.path.join("no", "such", "model.pt")
+        self.assertEqual(aa.resolve_model_path(missing), missing)
+
+    def test_resolve_bundled_model_found_next_to_project(self):
+        # models/sunxds_0.8.0.pt ships in the repo; resolution must find it.
+        path = aa.resolve_model_path(aa.DEFAULT_MODEL)
+        self.assertTrue(os.path.exists(path), path)
+        self.assertTrue(path.endswith("sunxds_0.8.0.pt"))
 
 
 if __name__ == "__main__":

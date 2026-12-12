@@ -1,0 +1,63 @@
+name: Extract testy.zip
+
+# One-time helper: the zip cannot be opened on the phone, so this workflow
+# extracts it on GitHub, commits the contents as testy/, and deletes the zip.
+# It only runs when testy.zip (or this workflow) changes on main.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "testy.zip"
+      - ".github/workflows/unzip-testy.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out project
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Extract testy.zip
+        run: |
+          if [ ! -f testy.zip ]; then
+            echo "No testy.zip in repo - nothing to extract."
+            exit 0
+          fi
+          python3 - <<'PY'
+          import zipfile
+          with zipfile.ZipFile("testy.zip") as zf:
+              for info in zf.infolist():
+                  print(info.filename, info.file_size)
+              zf.extractall("testy_extracted")
+          PY
+          mkdir -p testy
+          count=$(find testy_extracted -mindepth 1 -maxdepth 1 | wc -l)
+          first=$(find testy_extracted -mindepth 1 -maxdepth 1 | head -n 1)
+          if [ "$count" = "1" ] && [ -d "$first" ]; then
+            cp -a "$first"/. testy/
+          else
+            cp -a testy_extracted/. testy/
+          fi
+          rm -rf testy_extracted testy.zip
+          echo "Extracted files:"
+          find testy -type f | head -n 100
+
+      - name: Commit extracted files
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Nothing changed."
+            exit 0
+          fi
+          git commit -m "Extract testy.zip into testy/ and remove archive"
+          git push

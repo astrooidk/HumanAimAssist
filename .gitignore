@@ -6,8 +6,10 @@ dist/
 *.spec
 .pytest_cache/
 
-# Downloaded YOLO weights (fetched at build/first-run time)
+# Downloaded YOLO weights (fetched at build/first-run time) - except the
+# bundled custom model, which ships in the repo and inside the EXE.
 *.pt
+!models/*.pt
 
 # Local runtime state
 *.log
