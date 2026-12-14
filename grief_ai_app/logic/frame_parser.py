@@ -1,6 +1,5 @@
-import torch
-import supervision as sv
 import numpy as np
+import supervision as sv
 
 from logic.hotkeys_watcher import hotkeys_watcher
 from logic.config_watcher import cfg
@@ -10,6 +9,7 @@ from logic.mouse import mouse
 from logic.shooting import shooting
 from logic.model_classes import HEAD_CLASS_ID, is_head_class
 
+
 class Target:
     def __init__(self, x, y, w, h, cls):
         self.cls = int(cls)
@@ -18,9 +18,9 @@ class Target:
         self.w = w
         self.h = h
 
+
 class FrameParser:
     def __init__(self):
-        self.arch = self.get_arch()
         self._center = None
         self._center_cache_key = None
 
@@ -38,8 +38,7 @@ class FrameParser:
         if len(detections) > 0:
             if cfg.show_window or cfg.show_overlay:
                 visuals.draw_helpers(detections)
-            target = self.sort_targets(detections)
-            self._handle_target(target)
+            self._handle_target(self.sort_targets(detections))
         else:
             self._handle_no_detections()
 
@@ -51,8 +50,7 @@ class FrameParser:
             processed = True
             boxes = getattr(frame, "boxes", None)
             if boxes is not None and len(boxes) > 0:
-                target = self.sort_targets(frame)
-                self._handle_target(target)
+                self._handle_target(self.sort_targets(frame))
                 self._visualize_frame(frame)
             else:
                 self._handle_no_detections()
@@ -74,7 +72,8 @@ class FrameParser:
                 visuals.draw_helpers(frame.boxes)
 
             if cfg.show_window and cfg.show_detection_speed:
-                visuals.draw_speed(frame.speed['preprocess'], frame.speed['inference'], frame.speed['postprocess'])
+                speed = frame.speed
+                visuals.draw_speed(speed['preprocess'], speed['inference'], speed['postprocess'])
 
     def _handle_no_detections(self):
         if cfg.show_window or cfg.show_overlay:
@@ -82,109 +81,87 @@ class FrameParser:
         if cfg.auto_shoot or cfg.triggerbot:
             shooting.shoot(False, False)
 
+    @staticmethod
+    def _to_numpy(value, dtype):
+        if hasattr(value, "detach"):
+            value = value.detach()
+        if hasattr(value, "cpu"):
+            value = value.cpu()
+        if hasattr(value, "numpy"):
+            value = value.numpy()
+        return np.asarray(value, dtype=dtype)
+
     def sort_targets(self, frame):
         if isinstance(frame, sv.Detections):
-            boxes_array, classes_tensor = self._convert_sv_to_tensor(frame)
+            xyxy = self._to_numpy(frame.xyxy, np.float32)
+            class_ids = frame.class_id
+            classes = (
+                self._to_numpy(class_ids, np.int64).reshape(-1)
+                if class_ids is not None
+                else np.zeros(len(xyxy), dtype=np.int64)
+            )
+            boxes = self._xyxy_to_xywh(xyxy)
         else:
-            if frame.boxes is None or len(frame.boxes) == 0:
+            detections = frame.boxes
+            if detections is None or len(detections) == 0:
                 return None
-            boxes_array = self._to_tensor(frame.boxes.xywh, dtype=torch.float32)
-            classes_tensor = self._to_tensor(frame.boxes.cls, dtype=torch.long)
+            xywh = getattr(detections, "xywh", None)
+            if xywh is None:
+                boxes = self._xyxy_to_xywh(self._to_numpy(detections.xyxy, np.float32))
+            else:
+                boxes = self._to_numpy(xywh, np.float32)
+            classes = self._to_numpy(detections.cls, np.int64).reshape(-1)
 
-        if not classes_tensor.numel():
+        if len(classes) == 0:
             return None
 
-        return self._find_nearest_target(boxes_array, classes_tensor)
+        return self._find_nearest_target(boxes, classes)
 
-    def _convert_sv_to_tensor(self, frame):
-        xyxy = np.asarray(frame.xyxy, dtype=np.float32)
-        xywh = np.empty((xyxy.shape[0], 4), dtype=np.float32)
-        xywh[:, 0] = (xyxy[:, 0] + xyxy[:, 2]) / 2
-        xywh[:, 1] = (xyxy[:, 1] + xyxy[:, 3]) / 2
-        xywh[:, 2] = xyxy[:, 2] - xyxy[:, 0]
-        xywh[:, 3] = xyxy[:, 3] - xyxy[:, 1]
+    @staticmethod
+    def _xyxy_to_xywh(xyxy):
+        if len(xyxy) == 0:
+            return np.empty((0, 4), dtype=np.float32)
+        return np.column_stack((
+            (xyxy[:, 0] + xyxy[:, 2]) / 2,
+            (xyxy[:, 1] + xyxy[:, 3]) / 2,
+            xyxy[:, 2] - xyxy[:, 0],
+            xyxy[:, 3] - xyxy[:, 1],
+        )).astype(np.float32, copy=False)
 
-        boxes_tensor = torch.as_tensor(xywh, dtype=torch.float32, device=self.arch)
-        class_ids = frame.class_id if frame.class_id is not None else np.zeros(xyxy.shape[0], dtype=np.int64)
-        classes_tensor = torch.as_tensor(class_ids, dtype=torch.long, device=self.arch)
-        return boxes_tensor, classes_tensor
+    def _find_nearest_target(self, boxes, classes):
+        center = self._get_center()
+        distances_sq = np.sum((boxes[:, :2] - center) ** 2, axis=1)
 
-    def _to_tensor(self, value, dtype):
-        if hasattr(value, "to"):
-            return value.to(device=self.arch, dtype=dtype)
-        return torch.as_tensor(value, dtype=dtype, device=self.arch)
-
-    def _find_nearest_target(self, boxes_array, classes_tensor):
-        center = self._get_center(boxes_array.device)
-        distances_sq = torch.sum((boxes_array[:, :2] - center) ** 2, dim=1)
-        candidate_idxs = self._get_active_candidate_idxs(classes_tensor)
-
-        if candidate_idxs.numel() == 0:
-            return None
-
-        head_candidate_mask = classes_tensor[candidate_idxs] == HEAD_CLASS_ID
-
-        if cfg.disable_headshot:
-            non_head_candidate_idxs = candidate_idxs[~head_candidate_mask]
-
-            if non_head_candidate_idxs.numel() == 0:
-                return None
-
-            size_factor = (boxes_array[:, 2] * boxes_array[:, 3]).clamp_min(1.0)
-            distances_sq = distances_sq / size_factor
-            candidate_idxs = non_head_candidate_idxs
-            nearest_idx = candidate_idxs[torch.argmin(distances_sq[candidate_idxs])].item()
-        else:
-            if head_candidate_mask.any():
-                candidate_idxs = candidate_idxs[head_candidate_mask]
-            nearest_idx = candidate_idxs[torch.argmin(distances_sq[candidate_idxs])].item()
-
-        target_data = boxes_array[nearest_idx, :4].cpu().numpy()
-        target_class = int(classes_tensor[nearest_idx].item())
-
-        return Target(*target_data, target_class)
-
-    def _get_active_candidate_idxs(self, classes_tensor):
         if hotkeys_watcher.clss is None:
             hotkeys_watcher.active_classes()
-
         active_class_ids = hotkeys_watcher.clss or []
-        if not active_class_ids:
-            return torch.empty(0, dtype=torch.long, device=classes_tensor.device)
+        candidate_idxs = np.flatnonzero(np.isin(classes, active_class_ids))
+        if candidate_idxs.size == 0:
+            return None
 
-        active_mask = torch.zeros_like(classes_tensor, dtype=torch.bool)
-        for class_id in active_class_ids:
-            active_mask |= classes_tensor == int(class_id)
+        head_candidates = classes[candidate_idxs] == HEAD_CLASS_ID
+        if cfg.disable_headshot:
+            candidate_idxs = candidate_idxs[~head_candidates]
+            if candidate_idxs.size == 0:
+                return None
+            size_factor = np.maximum(boxes[:, 2] * boxes[:, 3], 1.0)
+            distances_sq = distances_sq / size_factor
+        elif np.any(head_candidates):
+            candidate_idxs = candidate_idxs[head_candidates]
 
-        return torch.nonzero(active_mask, as_tuple=False).flatten()
+        nearest_idx = candidate_idxs[np.argmin(distances_sq[candidate_idxs])]
+        return Target(*boxes[nearest_idx, :4], classes[nearest_idx])
 
-    def _get_center(self, device):
-        key = (capture.screen_x_center, capture.screen_y_center, str(device))
+    def _get_center(self):
+        key = (capture.screen_x_center, capture.screen_y_center)
         if self._center is None or self._center_cache_key != key:
-            self._center = torch.tensor(
-                [capture.screen_x_center, capture.screen_y_center],
-                dtype=torch.float32,
-                device=device
-            )
+            self._center = np.asarray(key, dtype=np.float32)
             self._center_cache_key = key
         return self._center
 
     def update_settings(self):
-        self.arch = self.get_arch()
         self._center = None
         self._center_cache_key = None
 
-    def get_arch(self):
-        if cfg.AI_enable_AMD:
-            return f'hip:{cfg.AI_device}'
-        ai_device = str(cfg.AI_device).lower()
-        if 'cpu' in ai_device:
-            return 'cpu'
-        if ai_device == 'cuda':
-            return 'cuda'
-        if ai_device.startswith('cuda:'):
-            return cfg.AI_device
-        else:
-            return f'cuda:{cfg.AI_device}'
 
 frameParser = FrameParser()
