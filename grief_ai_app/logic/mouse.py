@@ -1,6 +1,7 @@
 import time
 import math
 import os
+import supervision as sv
 
 from logic.config_watcher import cfg
 from logic.visual import visuals
@@ -70,7 +71,15 @@ class MouseThread:
                 logger.error("Failed to initialize rzctl")
 
     def process_data(self, data):
-        target_x, target_y, target_w, target_h, target_cls = data
+        if isinstance(data, sv.Detections):
+            xyxy = data.xyxy[0]
+            target_x = (xyxy[0] + xyxy[2]) / 2
+            target_y = (xyxy[1] + xyxy[3]) / 2
+            target_w = xyxy[2] - xyxy[0]
+            target_h = xyxy[3] - xyxy[1]
+            target_cls = data.class_id[0] if data.class_id is not None and data.class_id.size > 0 else None
+        else:
+            target_x, target_y, target_w, target_h, target_cls = data
 
         shooting_state = self.get_shooting_key_state()
         self.visualize_target(target_x, target_y, target_cls)
@@ -79,7 +88,8 @@ class MouseThread:
 
         if not self.disable_prediction:
             current_time = time.time()
-            target_x, target_y = self.predict_target_position(target_x, target_y, current_time)
+            if not isinstance(data, sv.Detections):
+                target_x, target_y = self.predict_target_position(target_x, target_y, current_time)
             self.visualize_prediction(target_x, target_y, target_cls)
 
         move_x, move_y = self.calc_movement(target_x, target_y, target_cls)

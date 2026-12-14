@@ -1,7 +1,8 @@
 name: Build griefAI.exe (revamped app)
 
-# Build a small CPU ONNX runtime bundle. The supplied .pt file is only used
-# during export; Torch and Ultralytics are deliberately absent from the EXE.
+# Keep the original .pt / PyTorch / Ultralytics / ByteTrack inference path.
+# The distributed EXE uses CPU-only Torch and omits GPU ONNX/runtime and
+# Helper-server dependencies to reduce the download without removing app features.
 
 on:
   workflow_dispatch:
@@ -33,52 +34,42 @@ jobs:
           python-version: "3.11"
           cache: pip
 
-      - name: Export the supplied model to ONNX
+      - name: Install compact runtime dependencies (CPU Torch, no GPU ONNX)
         shell: pwsh
         run: |
-          python -m venv .venv-export
-          $exportPython = ".venv-export/Scripts/python.exe"
-          & $exportPython -m pip install --upgrade pip
-          & $exportPython -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
-          & $exportPython -m pip install ultralytics onnx
-          & $exportPython "grief_ai_app/export_onnx.py" `
-            --source "grief_ai_app/models/sunxds_0.8.0.pt" `
-            --output "release-staging/models/sunxds_0.8.0.onnx" `
-            --imgsz 640
-          if ($LASTEXITCODE -ne 0) { throw "ONNX export failed" }
-
-      - name: Install minimal runtime and packaging dependencies
-        run: |
           python -m pip install --upgrade pip
-          python -m pip install numpy opencv-python onnxruntime mss screeninfo pywin32 pynput pyserial psutil bettercam
+          # Keep PyTorch inference while avoiding the multi-gigabyte CUDA wheel.
+          python -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+          # Install only the runtime used by run.py; do not install onnxruntime-gpu
+          # or the Helper's FastAPI/Node service stack.
+          python -m pip install numpy opencv-python onnxruntime mss screeninfo pywin32 pynput pyserial psutil bettercam keyboard requests packaging cuda_python hid pyusb pandas
+          python -m pip install ultralytics supervision trackers
           python -m pip install "pyinstaller>=6.0,<7"
 
       - name: Compile check (app entry points)
         shell: pwsh
         run: |
-          python -m py_compile `
-            "grief_ai_app/run.py" `
-            "grief_ai_app/export_onnx.py"
+          python -m py_compile "grief_ai_app/run.py" "grief_ai_app/helper_api.py"
           if ($LASTEXITCODE -ne 0) { throw "entry-point compile check failed" }
-          python -m compileall -q "grief_ai_app/logic"
+          python -m compileall -q "grief_ai_app/logic" "grief_ai_app/helper_modules"
           if ($LASTEXITCODE -ne 0) { throw "logic compile check failed" }
 
-      - name: Prepare compact runtime config
+      - name: Prepare CPU-compatible runtime config
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force "release-staging/models" | Out-Null
+          New-Item -ItemType Directory -Force "release-staging" | Out-Null
           Copy-Item "grief_ai_app/config.ini" "release-staging/config.ini" -Force
           $config = Get-Content "release-staging/config.ini" -Raw
-          $config = $config -replace '(?m)^ai_model_name\s*=.*$', 'ai_model_name = sunxds_0.8.0.onnx'
+          # This build intentionally uses CPU Torch so it runs on PCs without CUDA.
+          # The original .pt model and tracker settings remain unchanged.
           $config = $config -replace '(?m)^ai_device\s*=.*$', 'ai_device = cpu'
-          $config = $config -replace '(?m)^disable_tracker\s*=.*$', 'disable_tracker = True'
           [System.IO.File]::WriteAllText("release-staging/config.ini", $config, [System.Text.UTF8Encoding]::new($false))
-          if (-not (Test-Path "release-staging/models/sunxds_0.8.0.onnx")) { throw "ONNX model was not exported" }
 
       - name: Build griefAI.exe (onedir)
         shell: pwsh
         run: |
           $dataArgs = @(
+            "--add-data", "grief_ai_app/models;models"
             "--add-data", "release-staging/config.ini;."
             "--add-data", "grief_ai_app/version;."
             "--add-data", "grief_ai_app/window_names.txt;."
@@ -89,18 +80,12 @@ jobs:
           )
           python -m PyInstaller --onedir --console --clean --noconfirm `
             --name griefAI `
-            --distpath dist-app --workpath build-app/work `
-            --collect-all onnxruntime `
+            --distpath dist-app --workpath build-app `
+            --collect-all ultralytics `
+            --collect-all supervision `
             --collect-submodules logic `
             --hidden-import win32timezone `
-            --exclude-module torch `
-            --exclude-module torchvision `
-            --exclude-module torchaudio `
-            --exclude-module ultralytics `
-            --exclude-module supervision `
-            --exclude-module trackers `
             --exclude-module matplotlib `
-            --exclude-module pandas `
             --exclude-module IPython `
             --exclude-module jupyter `
             --exclude-module notebook `
@@ -121,7 +106,7 @@ jobs:
           if (-not (Test-Path "$appDir/griefAI.exe")) { throw "griefAI.exe was not produced" }
           Copy-Item "release-staging/config.ini" "$appDir/config.ini" -Force
           New-Item -ItemType Directory -Force "$appDir/models" | Out-Null
-          Copy-Item "release-staging/models/sunxds_0.8.0.onnx" "$appDir/models/sunxds_0.8.0.onnx" -Force
+          Copy-Item "grief_ai_app/models/*" "$appDir/models/" -Force -Recurse
 
           $exe = Get-Item "$appDir/griefAI.exe"
           Write-Host ("griefAI.exe built: {0:N1} MB" -f ($exe.Length / 1MB))
@@ -142,8 +127,8 @@ jobs:
           Get-Content $outLog -ErrorAction SilentlyContinue
           Get-Content $errLog -ErrorAction SilentlyContinue
           if ($process.ExitCode -ne 0) { throw "EXE smoke test failed with exit code $($process.ExitCode)" }
-          if (-not (Select-String -Path $outLog,$errLog -Pattern "inference completed successfully" -Quiet)) {
-            throw "EXE smoke test did not report successful model inference"
+          if (-not (Select-String -Path $outLog,$errLog -Pattern "PyTorch model and detection pipeline loaded and inference completed successfully" -Quiet)) {
+            throw "EXE smoke test did not report successful PyTorch inference"
           }
 
           $hash = (Get-FileHash "$appDir/griefAI.exe" -Algorithm SHA256).Hash.ToLower()
@@ -177,20 +162,17 @@ jobs:
             dist-app/griefAI/griefAI.exe.sha256
           body: |
             ## Download
-            Download **griefAI.zip**, extract the whole folder, then run
+            Download **griefAI.zip**, extract the entire folder, then run
             **griefAI.exe** from the extracted folder. Keep `config.ini` and
             `models/` beside it.
 
-            This compact build uses the supplied `sunxds_0.8.0.pt` model,
-            exported to CPU ONNX during the build. PyTorch and Ultralytics are
-            not required on the user's computer. The original `.pt` model is
-            still available in the source repository for the Python workflow.
-
-            ### Controls
-            - Hotkeys and capture settings are in `config.ini`.
-            - Console output stays visible so startup errors can be read.
+            This build keeps the original PyTorch `.pt` model, Ultralytics
+            inference, ByteTrack tracking, and app controls. It bundles
+            CPU-only PyTorch to reduce size and run without CUDA; it may run
+            slower than a CUDA-enabled Python setup.
 
             ### Notes
             - Windows only. Extract the entire zip before launching; do not run
               the EXE from inside the archive.
+            - Console output stays visible to help diagnose startup errors.
             - Check each program's rules — automation may violate its terms of use.
