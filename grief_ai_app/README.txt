@@ -10,7 +10,8 @@ Run it (Windows)
 - Aim assistant:  run_ai.bat     (creates .venv, installs deps, runs run.py)
 - Helper UI:      run_helper.bat (FastAPI + React UI on http://127.0.0.1:8501)
 - EXE build:      see the Releases page; extract griefAI.zip, then run
-                  griefAI.exe from the extracted folder (CPU ONNX runtime included)
+                  griefAI.exe from the extracted folder (CPU ONNX runtime included).
+                  If startup fails, the console waits for Enter to show the error.
 
 Run it (Linux)
 --------------

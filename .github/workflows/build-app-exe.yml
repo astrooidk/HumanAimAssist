@@ -97,8 +97,6 @@ jobs:
         run: |
           $dataArgs = @(
             "--add-data", "release-staging/config.ini;."
-            "--add-data", "grief_ai_app/version;."
-            "--add-data", "grief_ai_app/window_names.txt;."
             "--add-data", "grief_ai_app/logic/game.yaml;logic"
             "--add-data", "grief_ai_app/logic/tracker.yaml;logic"
             "--add-data", "grief_ai_app/logic/ghub_mouse.dll;logic"
@@ -150,6 +148,8 @@ jobs:
           $appDir = "dist-app/griefAI"
           if (-not (Test-Path "$appDir/griefAI.exe")) { throw "griefAI.exe was not produced" }
           Copy-Item "release-staging/config.ini" "$appDir/config.ini" -Force
+          Copy-Item "grief_ai_app/window_names.txt" "$appDir/window_names.txt" -Force
+          Copy-Item "grief_ai_app/version" "$appDir/version" -Force
           New-Item -ItemType Directory -Force "$appDir/models" | Out-Null
           Copy-Item "release-staging/models/sunxds_0.8.0.onnx" "$appDir/models/sunxds_0.8.0.onnx" -Force
 
@@ -226,7 +226,8 @@ jobs:
             ### Notes
             - Windows only. Extract the entire zip before launching; do not run
               the EXE from inside the archive.
-            - Console output stays visible to help diagnose startup errors.
+            - Console output stays visible to help diagnose startup errors; if
+              startup fails, the window waits for Enter before it closes.
             - Check each program's rules — automation may violate its terms of use.
 
       - name: Remove stale release downloads

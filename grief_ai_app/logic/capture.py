@@ -124,8 +124,8 @@ class Capture(threading.Thread):
     def setup_obs(self):
         camera_id = self.find_obs_virtual_camera() if cfg.Obs_camera_id == 'auto' else int(cfg.Obs_camera_id) if cfg.Obs_camera_id.isdigit() else None
         if camera_id is None or camera_id < 0:
-            logger.info('[Capture] OBS Virtual Camera not found')
-            exit(0)
+            logger.error('[Capture] OBS Virtual Camera not found. Start OBS or enable another capture method.')
+            raise SystemExit(1)
         
         self.obs_camera = cv2.VideoCapture(camera_id)
         self.obs_camera.set(cv2.CAP_PROP_FRAME_WIDTH, cfg.detection_window_width)

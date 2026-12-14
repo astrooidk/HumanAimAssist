@@ -164,8 +164,27 @@ def init():
             visuals.submit_frame(image)
 
 
+def hold_console_open():
+    """Keep the console window visible when the frozen app stops on an error."""
+    if not getattr(sys, "frozen", False):
+        return
+    try:
+        input("\nPress Enter to close this window...")
+    except (EOFError, RuntimeError):
+        pass
+
+
 if __name__ == "__main__":
     if "--smoke-test" in sys.argv[1:]:
         smoke_test()
     else:
-        init()
+        try:
+            init()
+        except SystemExit as exc:
+            if exc.code not in (0, None):
+                hold_console_open()
+            raise
+        except Exception:
+            logger.exception("griefAI stopped after an unexpected error.")
+            hold_console_open()
+            raise
