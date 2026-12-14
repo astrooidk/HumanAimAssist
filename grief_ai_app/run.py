@@ -20,7 +20,18 @@ from logic.onnx_detector import ONNXDetector
 def load_model():
     model_path = os.path.join("models", cfg.AI_model_name)
     if cfg.AI_model_name.lower().endswith(".onnx"):
-        return ONNXDetector(model_path)
+        model = ONNXDetector(model_path)
+        logger.info(
+            f"[AI] Loaded {cfg.AI_model_name} for CPU ONNX inference "
+            f"({model.input_width}x{model.input_height} input, "
+            f"{model.class_count or 'unknown'} classes)."
+        )
+        if cfg.ai_model_image_size != model.input_width or cfg.ai_model_image_size != model.input_height:
+            logger.warning(
+                f"ai_model_image_size = {cfg.ai_model_image_size} is ignored: {cfg.AI_model_name} "
+                f"has a fixed {model.input_width}x{model.input_height} input."
+            )
+        return model
 
     # Keep the Python workflow compatible with the original PyTorch weights.
     ultralytics = importlib.import_module("ultralytics")
@@ -70,6 +81,20 @@ def perform_detection(model, image, tracker: ByteTrackTracker | None = None):
     return tracker.update(detections)
 
 
+def smoke_tracker(tracker):
+    """Run ByteTrack association on synthetic detections for the smoke test."""
+    for _ in range(3):
+        tracked = tracker.update(
+            sv.Detections(
+                xyxy=np.array([[120.0, 120.0, 200.0, 200.0]], dtype=np.float32),
+                confidence=np.array([0.9], dtype=np.float32),
+                class_id=np.array([0], dtype=np.int64),
+            )
+        )
+        if not isinstance(tracked, sv.Detections):
+            raise RuntimeError("ByteTrack smoke test returned no detections object")
+
+
 def smoke_test():
     run_checks()
     import tkinter
@@ -93,6 +118,9 @@ def smoke_test():
         )
         if len(decoded) != 1:
             raise RuntimeError("ONNX post-processing smoke test failed")
+
+    if tracker is not None:
+        smoke_tracker(tracker)
 
     logger.info("[Smoke] ONNX model and detection pipeline loaded and inference completed successfully.")
 

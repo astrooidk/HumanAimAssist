@@ -22,13 +22,17 @@ Model
 config.ini defaults to ai_model_name = sunxds_0.8.0.pt for the Python workflow.
 The Windows release converts those supplied weights to CPU ONNX during its
 build and ships only the ONNX file, not the original .pt model or PyTorch. This
-keeps the download much smaller and avoids requiring Python on the target PC;
-ONNX inference can differ slightly from the original PyTorch path.
+keeps the download much smaller and avoids requiring Python on the target PC.
+The ONNX build keeps the same weights, confidence/IoU thresholds, letterbox
+preprocessing and ByteTrack tracker as the PyTorch path, so detections match it
+closely. CPU inference is slower than CUDA: `ai_device` is ignored, and
+`ai_model_image_size` cannot change the bundled ONNX model's fixed input.
 
 What changed from the old project
 ----------------------------------
 - Visible branding, titles, and startup banner: everything is griefAI now.
 - The Windows release uses CPU ONNX inference and ByteTrack, and does not bundle PyTorch or Ultralytics.
+- The release bundle drops the unused PyAV video stack and is UPX-compressed.
 - Helper API/UI tokens and stream markers are griefai_*.
 - No upstream version checks or "reinstall from upstream" downloads.
 - Upstream funding links removed from .github/FUNDING.yml.

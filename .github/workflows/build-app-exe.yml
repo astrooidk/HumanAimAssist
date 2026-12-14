@@ -37,6 +37,13 @@ jobs:
           python-version: "3.11"
           cache: pip
 
+      - name: Install UPX
+        shell: pwsh
+        run: |
+          choco install upx --no-progress -y | Out-Host
+          if ($LASTEXITCODE -ne 0) { throw "UPX install failed" }
+          upx --version
+
       - name: Export supplied model to ONNX
         shell: pwsh
         run: |
@@ -97,6 +104,18 @@ jobs:
             "--add-data", "grief_ai_app/logic/ghub_mouse.dll;logic"
             "--add-data", "grief_ai_app/logic/rzctl.dll;logic"
           )
+
+          # UPX shrinks the collected DLLs and extensions; PyInstaller skips the
+          # ones that Windows would refuse to load (CFG, runtime DLLs).
+          $upxArgs = @()
+          $upx = Get-Command upx -ErrorAction SilentlyContinue
+          if ($upx) {
+            $upxArgs = @("--upx-dir", (Split-Path -Parent $upx.Source))
+            Write-Host "Compressing collected binaries with UPX from $($upxArgs[1])"
+          } else {
+            Write-Warning "UPX was not found; the bundle stays uncompressed"
+          }
+
           python -m PyInstaller --onedir --console --clean --noconfirm `
             --name griefAI `
             --distpath dist-app --workpath build-app `
@@ -109,6 +128,8 @@ jobs:
             --exclude-module torchaudio `
             --exclude-module ultralytics `
             --exclude-module matplotlib `
+            --exclude-module pandas `
+            --exclude-module av `
             --exclude-module IPython `
             --exclude-module jupyter `
             --exclude-module notebook `
@@ -118,6 +139,7 @@ jobs:
             --exclude-module PySide2 `
             --exclude-module PySide6 `
             --exclude-module tensorrt `
+            $upxArgs `
             $dataArgs `
             "grief_ai_app/run.py"
           if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed" }
@@ -133,10 +155,13 @@ jobs:
 
           $exe = Get-Item "$appDir/griefAI.exe"
           Write-Host ("griefAI.exe built: {0:N1} MB" -f ($exe.Length / 1MB))
+          $bundle = @(Get-ChildItem -Recurse -File "$appDir")
+          $bundleMb = ($bundle | Measure-Object Length -Sum).Sum / 1MB
+          Write-Host ("Bundle size (extracted): {0:N1} MB in {1} files" -f $bundleMb, $bundle.Count)
           Write-Host "Largest files in the bundle:"
-          Get-ChildItem -Recurse -File "$appDir" |
-            Sort-Object Length -Descending | Select-Object -First 15 FullName, @{Name="MB";Expression={[math]::Round($_.Length/1MB,1)}} |
-            Format-Table -AutoSize
+          $bundle |
+            Sort-Object Length -Descending | Select-Object -First 15 |
+            ForEach-Object { "{0,8:N1} MB  {1}" -f ($_.Length / 1MB), $_.FullName.Substring($appDir.Length + 1) }
 
           $outLog = Join-Path $PWD "smoke-out.log"
           $errLog = Join-Path $PWD "smoke-err.log"
@@ -189,13 +214,35 @@ jobs:
             **griefAI.exe** from the extracted folder. Keep `config.ini` and
             `models/` beside it.
 
-            This smaller build converts `sunxds_0.8.0.pt` to CPU ONNX during
-            CI. PyTorch and Ultralytics are not included. ByteTrack remains
-            enabled; CPU inference may be slower than a CUDA setup, and ONNX
-            results may differ slightly from the original PyTorch model.
+            This is the compact build of the same app. `sunxds_0.8.0.pt` is
+            converted to CPU ONNX during CI, so PyTorch and Ultralytics are not
+            included. The model, confidence/IoU thresholds, letterbox
+            preprocessing and ByteTrack tracker are the same as the original
+            PyTorch path, so detections match it closely. CPU inference is
+            slower than a CUDA setup; `ai_device` is ignored because this build
+            has no CUDA runtime, and `ai_model_image_size` is fixed by the
+            bundled ONNX model.
 
             ### Notes
             - Windows only. Extract the entire zip before launching; do not run
               the EXE from inside the archive.
             - Console output stays visible to help diagnose startup errors.
             - Check each program's rules — automation may violate its terms of use.
+
+      - name: Remove stale release downloads
+        if: ${{ github.event_name == 'push' || inputs.publish_release }}
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $keep = @("griefAI.zip", "griefAI.exe.sha256")
+          $repo = "${{ github.repository }}"
+          $assets = @(gh release view latest --repo $repo --json assets --jq ".assets[].name")
+          foreach ($asset in $assets) {
+            if ($keep -notcontains $asset) {
+              Write-Host "Removing stale release asset: $asset"
+              gh release delete-asset latest $asset --repo $repo --yes
+              if ($LASTEXITCODE -ne 0) { throw "Could not delete stale release asset $asset" }
+            }
+          }
+          gh release view latest --repo $repo --json assets --jq ".assets[] | \"\(.name): \(.size) bytes\""

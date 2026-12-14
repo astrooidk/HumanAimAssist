@@ -104,8 +104,14 @@ class ONNXDetector:
             cv2.BORDER_CONSTANT,
             value=(114, 114, 114),
         )
-        rgb = cv2.cvtColor(padded, cv2.COLOR_BGR2RGB)
-        tensor = np.ascontiguousarray(rgb.transpose(2, 0, 1)[None], dtype=np.float32) / 255.0
+        # Letterboxed BGR -> RGB -> /255 -> NCHW in a single buffer.
+        tensor = cv2.dnn.blobFromImage(
+            padded,
+            1.0 / 255.0,
+            (self.input_width, self.input_height),
+            swapRB=True,
+            crop=False,
+        )
         return tensor, scale, pad_x, pad_y
 
     def _postprocess(self, output, original_shape, scale, pad_x, pad_y, conf, iou, max_det):
