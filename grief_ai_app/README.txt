@@ -9,8 +9,8 @@ Run it (Windows)
 ----------------
 - Aim assistant:  run_ai.bat     (creates .venv, installs deps, runs run.py)
 - Helper UI:      run_helper.bat (FastAPI + React UI on http://127.0.0.1:8501)
-- EXE build:      built automatically by GitHub Actions - see the Releases
-                  page (griefAI.zip -> griefAI.exe, keep config.ini beside it)
+- EXE build:      see the Releases page; extract griefAI.zip, then run
+                  griefAI.exe from the extracted folder (no Torch required)
 
 Run it (Linux)
 --------------
@@ -21,11 +21,13 @@ Model
 -----
 config.ini defaults to ai_model_name = sunxds_0.8.0.pt, bundled in models/
 next to this README. Change ai_model_name in config.ini to use another
-file from models/.
+file from models/. The release bundle uses a generated CPU ONNX version of the
+same weights; it is exported by export_onnx.py during the Windows build.
 
-What changed from the old project (rename + small changes only)
----------------------------------------------------------------
+What changed from the old project
+----------------------------------
 - Visible branding, titles, and startup banner: everything is griefAI now.
+- The Windows release exports the supplied weights to CPU ONNX, so its EXE does not bundle PyTorch or Ultralytics.
 - Helper API/UI tokens and stream markers are griefai_*.
 - No upstream version checks or "reinstall from upstream" downloads.
 - Upstream funding links removed from .github/FUNDING.yml.
