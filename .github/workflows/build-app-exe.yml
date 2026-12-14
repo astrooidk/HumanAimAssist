@@ -246,4 +246,4 @@ jobs:
               if ($LASTEXITCODE -ne 0) { throw "Could not delete stale release asset $asset" }
             }
           }
-          gh release view latest --repo $repo --json assets --jq ".assets[] | \"\(.name): \(.size) bytes\""
+          gh release view latest --repo $repo --json assets --jq '.assets[] | "\(.name): \(.size) bytes"'
