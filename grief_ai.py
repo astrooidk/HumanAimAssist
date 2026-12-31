@@ -1,37 +1,9 @@
 """
-griefAI PRO v2 - advanced human-outline mouse tracker (Windows).
+Legacy Python implementation retained for source-history reference.
 
-Detection engines:
-  AUTO   - ultralytics YOLO (bundled custom model models/sunxds_0.8.0.pt by
-           default; override with --model <path> or $GRIEFYOLO_MODEL) when
-           installed; falls back to the built-in OpenCV HOG people detector.
-           YOLO was developed by Ultralytics (AGPL-3.0). The HOG detector is
-           part of OpenCV (Apache-2.0).
-Movement: dt-correct exponential smoothing, per-acquisition Bezier curve,
-           overshoot + settle, velocity prediction, randomized shake.
-Input backends: humanized relative SendInput (default, games), absolute
-           SendInput, or PyAutoGUI.
-
-Architecture (single file so the PyInstaller build stays trivial):
-  Settings/ProfileStore  - validated, clamped, atomically saved profiles
-  YoloDetector/HogDetector - interchangeable detection engines (local coords)
-  update_tracks          - persistent track IDs matched by IoU + distance
-  MovementController     - pure, testable humanized movement math
-  TrackerApp             - Tk UI (main thread) + capture/detect/track worker
-
-Threading rule: Tk variables are only touched on the main thread. The
-worker reads a lock-protected settings snapshot and posts actions back
-through a queue (hotkey toggles, debug-window ESC, panic).
-
-Profiles persist in %APPDATA%\\griefAI\\profiles.json (atomic writes).
-Logs go to %APPDATA%\\griefAI\\griefAI.log.
-
-Hotkeys:  F9 toggle tracking   F10 toggle hold-fire   F8 panic release
-          F7 capture-location toggle (Capture-location trigger mode)
-Emergency stop: slam the mouse into any screen corner, or press F8.
-
-Build (Windows):  build_exe.bat  or  GitHub Actions workflow
-.github/workflows/build-exe.yml (publishes a Release with the EXE).
+This file is not the current Aim Trainer and is not included in the C++20
+Windows package. The supported app is in native/ and performs local target
+practice in its own window.
 """
 
 import json

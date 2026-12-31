@@ -1,56 +1,56 @@
 @echo off
-rem Local build: installs requirements.txt, bundles the custom model in
-rem models\sunxds_0.8.0.pt (else fetches yolov8n.pt), runs the unit tests,
-rem then packages grief_ai.py into dist\griefAI.exe. Same build runs on
-rem GitHub Actions via .github\workflows\build-exe.yml
 setlocal
 cd /d "%~dp0"
 
-python --version >nul 2>&1
+where cmake >nul 2>&1
 if errorlevel 1 (
-  echo [ERROR] Python not found on PATH. Install Python 3.9+ from python.org
-  echo         and tick "Add python.exe to PATH", then run this again.
+  echo [ERROR] CMake 3.21 or newer was not found on PATH.
+  echo         Install CMake and Visual Studio 2022 C++ build tools.
   pause
   exit /b 1
 )
 
-echo Installing dependencies...
-python -m pip install --upgrade pip || goto :fail
-python -m pip install -r requirements.txt || goto :fail
-python -m pip install "pyinstaller>=6.0,<7" || goto :fail
-
-echo.
-echo Running unit tests (tests\test_core.py)...
-python -m py_compile grief_ai.py || goto :fail
-python -m unittest discover -s tests -v || goto :fail
-
-echo.
-echo Staging YOLO model to bundle...
-if exist models\sunxds_0.8.0.pt (
-  echo Bundling custom model models\sunxds_0.8.0.pt
-  set "MODEL_ARG=--add-data models\sunxds_0.8.0.pt;models"
-) else (
-  python -c "from ultralytics import YOLO; YOLO('yolov8n.pt')"
-  if not exist yolov8n.pt (
-    echo [WARN] yolov8n.pt not downloaded - the EXE will fetch it on first run.
-    set "MODEL_ARG="
-  ) else (
-    set "MODEL_ARG=--add-data yolov8n.pt;."
-  )
+if not exist native\CMakeLists.txt (
+  echo [ERROR] native\CMakeLists.txt is missing.
+  pause
+  exit /b 1
 )
 
-echo.
-echo Building griefAI.exe ...
-python -m PyInstaller --onefile --noconsole --clean --noconfirm ^
-  --name griefAI --collect-all ultralytics %MODEL_ARG% grief_ai.py || goto :fail
+echo Configuring the C++20 app...
+cmake -S native -B build-native -A x64 || goto :fail
 
 echo.
-echo Done. Your EXE is in the "dist" folder: dist\griefAI.exe
+echo Building AimTrainer.exe...
+cmake --build build-native --config Release --parallel || goto :fail
+
+echo.
+echo Running C++ core tests...
+ctest --test-dir build-native -C Release --output-on-failure || goto :fail
+
+set "APP_EXE="
+for /r build-native %%F in (AimTrainer.exe) do if not defined APP_EXE set "APP_EXE=%%F"
+if not defined APP_EXE (
+  echo [ERROR] The build completed but AimTrainer.exe was not found.
+  goto :fail
+)
+
+if exist dist\AimTrainer rmdir /s /q dist\AimTrainer
+mkdir dist\AimTrainer || goto :fail
+copy /y "%APP_EXE%" dist\AimTrainer\AimTrainer.exe >nul || goto :fail
+copy /y native\config.ini dist\AimTrainer\config.ini >nul || goto :fail
+copy /y README.txt dist\AimTrainer\README.txt >nul || goto :fail
+
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $exe='dist\AimTrainer\AimTrainer.exe'; $hash=(Get-FileHash $exe -Algorithm SHA256).Hash.ToLower(); ($hash + '  AimTrainer.exe') | Out-File -Encoding ascii 'dist\AimTrainer\AimTrainer.exe.sha256'; if (Test-Path 'dist\AimTrainer.zip') { Remove-Item 'dist\AimTrainer.zip' -Force }; Compress-Archive -Path 'dist\AimTrainer\*' -DestinationPath 'dist\AimTrainer.zip' -Force" || goto :fail
+
+echo.
+echo Build, tests and packaging succeeded.
+echo EXE: dist\AimTrainer\AimTrainer.exe
+echo ZIP: dist\AimTrainer.zip
 pause
 exit /b 0
 
 :fail
 echo.
-echo [ERROR] Build failed - see the output above.
+echo [ERROR] Build or test failed. See the output above.
 pause
 exit /b 1

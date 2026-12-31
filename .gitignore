@@ -16,3 +16,6 @@ __MACOSX/
 # Local runtime state
 *.log
 *.tmp
+build-native/
+dist/AimTrainer/
+dist/AimTrainer.zip
