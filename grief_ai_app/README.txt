@@ -1,16 +1,16 @@
-griefAI - main app (revamped old project)
+Jewware - main app (revamped old project)
 ========================================
 
-This is the main griefAI app: the older project, revamped and renamed to
-griefAI. It sits alongside the single-file alternate build (grief_ai.py at
+This is the main Jewware app: the older project, revamped and renamed to
+Jewware. It sits alongside the single-file alternate build (grief_ai.py at
 the repo root) - run whichever you prefer.
 
 Run it (Windows)
 ----------------
 - Aim assistant:  run_ai.bat     (creates .venv, installs deps, runs run.py)
 - Helper UI:      run_helper.bat (FastAPI + React UI on http://127.0.0.1:8501)
-- EXE build:      see the Releases page; extract griefAI.zip, then run
-                  griefAI.exe from the extracted folder (CPU ONNX runtime included).
+- EXE build:      see the Releases page; extract Jewware.zip, then run
+                  Jewware.exe from the extracted folder (CPU ONNX runtime included).
                   If startup fails, the console waits for Enter to show the error.
 
 Run it (Linux)
@@ -31,8 +31,11 @@ closely. CPU inference is slower than CUDA: `ai_device` is ignored, and
 
 What changed from the old project
 ----------------------------------
-- Visible branding, titles, and startup banner: everything is griefAI now.
+- Visible branding, titles, and startup banner: everything is Jewware now.
 - The Windows release uses CPU ONNX inference and ByteTrack, and does not bundle PyTorch or Ultralytics.
+- The overlay draws a spinning six-pointed star at the screen centre; set
+  show_overlay = False / overlay_show_borders = True in config.ini to go back to
+  the plain capture border.
 - The release bundle drops the unused PyAV video stack and is UPX-compressed.
 - Helper API/UI tokens and stream markers are griefai_*.
 - No upstream version checks or "reinstall from upstream" downloads.

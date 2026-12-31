@@ -2,9 +2,35 @@ from tkinter import Canvas
 import tkinter as tk
 import threading
 import queue
+import math
+import time
 
 from logic.config_watcher import cfg
 from logic.logger import logger
+
+# Centre reticle: two overlapping triangles (a six-pointed star) that spin once
+# every STAR_PERIOD seconds around the centre of the overlay window.
+STAR_RADIUS = 15
+STAR_PERIOD = 4.0
+STAR_COLOR = '#338aff'
+
+
+def star_points(cx, cy, seconds, radius=STAR_RADIUS):
+    triangles = []
+    for side in range(2):
+        points = []
+        for vertex in range(3):
+            angle = math.tau * (seconds / STAR_PERIOD + vertex / 3 + side / 2) - math.pi / 2
+            points.extend((cx + radius * math.cos(angle), cy + radius * math.sin(angle)))
+        triangles.append(points)
+    return triangles
+
+
+def draw_star(canvas, cx, cy, seconds):
+    canvas.delete('reticle')
+    for points in star_points(cx, cy, seconds):
+        canvas.create_polygon(*points, fill='', outline=STAR_COLOR, width=2, tags='reticle')
+
 
 class Overlay:
     def __init__(self):
@@ -63,6 +89,11 @@ class Overlay:
                 else:
                     self.square_id = self.canvas.create_rectangle(0, 0, width, height, outline='red', width=2)
 
+            def animate():
+                draw_star(self.canvas, width / 2, height / 2, time.monotonic())
+                self.root.after(16, animate)
+
+            animate()
             self.process_queue()
             self.root.mainloop()
 
@@ -71,14 +102,14 @@ class Overlay:
         if self.frame_skip_counter % 3 == 0:
             if not self.queue.empty():
                 for item in self.canvas.find_all():
-                    if item != self.square_id:
+                    if item != self.square_id and 'reticle' not in self.canvas.gettags(item):
                         self.canvas.delete(item)
                 while not self.queue.empty():
                     command, args = self.queue.get()
                     command(*args)
             else:
                 for item in self.canvas.find_all():
-                    if item != self.square_id:
+                    if item != self.square_id and 'reticle' not in self.canvas.gettags(item):
                         self.canvas.delete(item)
         self.root.after(2, self.process_queue)
 

@@ -176,7 +176,7 @@ def _offline_version() -> dict[str, str | int]:
 
 
 def _online_version() -> dict[str, str | int]:
-    # griefAI versions come from the local version file only.
+    # Jewware versions come from the local version file only.
     return _offline_version()
 
 
@@ -674,9 +674,9 @@ def _download_file(url: str, destination: Path) -> tuple[bool, str]:
 
 
 def _reinstall_aimbot() -> tuple[bool, str]:
-    # griefAI is self-contained: there is no upstream archive to reinstall
+    # Jewware is self-contained: there is no upstream archive to reinstall
     # from, and nothing is downloaded over these files.
-    return False, "griefAI is self-contained - update it from this repo instead of reinstalling from upstream."
+    return False, "Jewware is self-contained - update it from this repo instead of reinstalling from upstream."
 
 
 def _status() -> dict[str, Any]:
@@ -1056,7 +1056,7 @@ def _is_valid_helper_token(request: Request) -> bool:
     )
 
 
-app = FastAPI(title="griefAI Helper API", version="1.0.0")
+app = FastAPI(title="Jewware Helper API", version="1.0.0")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=ALLOWED_ORIGINS,

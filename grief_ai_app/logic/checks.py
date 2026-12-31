@@ -21,7 +21,7 @@ def Warnings():
     if _is_cpu_device():
         logger.warning("AI_device is set to CPU. This is stable, but much slower than CUDA for realtime detection.")
     if cfg.AI_model_name.endswith(".pt"):
-        logger.warning("Export the model to `.engine` for better performance! (In griefAI: use the Helper Export tab, or ultralytics `model.export(format='engine')`.)")
+        logger.warning("Export the model to `.engine` for better performance! (In Jewware: use the Helper Export tab, or ultralytics `model.export(format='engine')`.)")
     if cfg.AI_conf <= 0.10:
         logger.warning("A small value of `AI_conf ` can lead to a large number of false positives.")
 

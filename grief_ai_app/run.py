@@ -99,7 +99,30 @@ def smoke_test():
     run_checks()
     import tkinter
 
-    tkinter.Tcl()
+    from logic.overlay import draw_star, star_points
+
+    first = star_points(50, 50, 0.0)
+    later = star_points(50, 50, 0.1)
+    if len(first) != 2 or any(len(triangle) != 6 for triangle in first):
+        raise RuntimeError("Reticle is not two triangles")
+    if first == later:
+        raise RuntimeError("Reticle does not rotate")
+
+    try:
+        root = tkinter.Tk()
+    except tkinter.TclError as exc:
+        logger.warning(f"[Smoke] No display for the overlay window: {exc}")
+        tkinter.Tcl()
+        root = None
+    if root is not None:
+        root.withdraw()
+        try:
+            canvas = tkinter.Canvas(root)
+            draw_star(canvas, 50, 50, 0.0)
+            if len(canvas.find_withtag('reticle')) != 2:
+                raise RuntimeError("Overlay canvas did not draw the reticle")
+        finally:
+            root.destroy()
     model = load_model()
     sample = np.zeros((cfg.detection_window_height, cfg.detection_window_width, 3), dtype=np.uint8)
     tracker = ByteTrackTracker() if not cfg.disable_tracker else None
@@ -185,6 +208,6 @@ if __name__ == "__main__":
                 hold_console_open()
             raise
         except Exception:
-            logger.exception("griefAI stopped after an unexpected error.")
+            logger.exception("Jewware stopped after an unexpected error.")
             hold_console_open()
             raise

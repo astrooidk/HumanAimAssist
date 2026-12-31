@@ -6,7 +6,7 @@ from ultralytics import YOLO
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Export griefAI's YOLO weights to a compact CPU ONNX model.")
+    parser = argparse.ArgumentParser(description="Export Jewware's YOLO weights to a compact CPU ONNX model.")
     parser.add_argument("--source", required=True, help="Path to the source .pt model")
     parser.add_argument("--output", required=True, help="Path for the exported .onnx model")
     parser.add_argument("--imgsz", type=int, default=640)

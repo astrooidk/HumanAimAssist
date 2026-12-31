@@ -311,7 +311,7 @@ class Capture(threading.Thread):
             logger.info(f'Error with read version file: {str(e)}')
 
         logger.info(f"""
-griefAI is started! (Version {version})
+Jewware is started! (Version {version})
 Hotkeys:
 [{cfg.hotkey_targeting}] - Aiming at the target
 [{cfg.hotkey_exit}] - EXIT
