@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       publish_release:
-        description: "Publish the tested ZIP to the latest GitHub Release"
+        description: "Publish the tested EXE and ZIP to the latest GitHub Release"
         type: boolean
         default: false
   push:
@@ -75,12 +75,13 @@ jobs:
           Get-Item "AimTrainer.zip" | Select-Object Name, Length | Format-Table -AutoSize
           Write-Host "SHA256 $hash"
 
-      - name: Upload ZIP artifact
+      - name: Upload Windows build artifacts
         uses: actions/upload-artifact@v4
         with:
           name: AimTrainer-windows-x64
           path: |
             AimTrainer.zip
+            dist/AimTrainer/AimTrainer.exe
             dist/AimTrainer/AimTrainer.exe.sha256
           if-no-files-found: error
           retention-days: 30
@@ -97,11 +98,13 @@ jobs:
           fail_on_unmatched_files: true
           files: |
             AimTrainer.zip
+            dist/AimTrainer/AimTrainer.exe
             dist/AimTrainer/AimTrainer.exe.sha256
           body: |
             ## Download
-            Download **AimTrainer.zip**, extract it, and run **AimTrainer.exe**.
-            Keep `config.ini` beside the executable.
+            Download **AimTrainer.exe** for the standalone app, or **AimTrainer.zip**
+            for the executable, default configuration and README together.
+            If you download only the EXE, it creates its default `config.ini` beside itself on first launch.
 
             This is a C++20 standalone practice app. It presents local moving
             targets for normal mouse-click practice. It does not capture other apps,
