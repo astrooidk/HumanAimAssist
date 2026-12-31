@@ -9,27 +9,50 @@ from logic.config_watcher import cfg
 from logic.logger import logger
 
 # Centre reticle: two overlapping triangles (a six-pointed star) that spin once
-# every STAR_PERIOD seconds around the centre of the overlay window.
+# per star_speed seconds around the centre of the overlay window. Size, colour,
+# line width, rotation and the optional aim-radius ring come from config.ini.
 STAR_RADIUS = 15
 STAR_PERIOD = 4.0
 STAR_COLOR = '#338aff'
+STAR_WIDTH = 2
+STAR_RING_COLOR = '#2b4a73'
 
 
-def star_points(cx, cy, seconds, radius=STAR_RADIUS):
+def _valid_color(canvas, color, fallback=STAR_COLOR):
+    try:
+        canvas.winfo_rgb(color)
+        return color
+    except tk.TclError:
+        return fallback
+
+
+def star_points(cx, cy, seconds, radius=STAR_RADIUS, period=STAR_PERIOD):
+    spin = 0.0 if period <= 0 else seconds / period
     triangles = []
     for side in range(2):
         points = []
         for vertex in range(3):
-            angle = math.tau * (seconds / STAR_PERIOD + vertex / 3 + side / 2) - math.pi / 2
+            angle = math.tau * (spin + vertex / 3 + side / 2) - math.pi / 2
             points.extend((cx + radius * math.cos(angle), cy + radius * math.sin(angle)))
         triangles.append(points)
     return triangles
 
 
 def draw_star(canvas, cx, cy, seconds):
+    radius = max(1, int(getattr(cfg, "star_radius", STAR_RADIUS)))
+    width = max(1, int(getattr(cfg, "star_width", STAR_WIDTH)))
+    period = getattr(cfg, "star_speed", STAR_PERIOD)
+    color = _valid_color(canvas, str(getattr(cfg, "star_color", STAR_COLOR) or STAR_COLOR))
+
     canvas.delete('reticle')
-    for points in star_points(cx, cy, seconds):
-        canvas.create_polygon(*points, fill='', outline=STAR_COLOR, width=2, tags='reticle')
+
+    aim_radius = int(getattr(cfg, "aim_radius", 0))
+    if getattr(cfg, "overlay_show_radius", False) and aim_radius > 0:
+        canvas.create_oval(cx - aim_radius, cy - aim_radius, cx + aim_radius, cy + aim_radius,
+                           outline=STAR_RING_COLOR, width=1, tags='reticle')
+
+    for points in star_points(cx, cy, seconds, radius, period):
+        canvas.create_polygon(*points, fill='', outline=color, width=width, tags='reticle')
 
 
 class Overlay:
@@ -90,8 +113,9 @@ class Overlay:
                     self.square_id = self.canvas.create_rectangle(0, 0, width, height, outline='red', width=2)
 
             def animate():
-                draw_star(self.canvas, width / 2, height / 2, time.monotonic())
-                self.root.after(16, animate)
+                spinning = getattr(cfg, "star_speed", STAR_PERIOD) > 0
+                draw_star(self.canvas, width / 2, height / 2, time.monotonic() if spinning else 0.0)
+                self.root.after(16 if spinning else 120, animate)
 
             animate()
             self.process_queue()

@@ -130,7 +130,6 @@ class FrameParser:
 
     def _find_nearest_target(self, boxes, classes):
         center = self._get_center()
-        distances_sq = np.sum((boxes[:, :2] - center) ** 2, axis=1)
 
         if hotkeys_watcher.clss is None:
             hotkeys_watcher.active_classes()
@@ -139,18 +138,52 @@ class FrameParser:
         if candidate_idxs.size == 0:
             return None
 
-        head_candidates = classes[candidate_idxs] == HEAD_CLASS_ID
-        if cfg.disable_headshot:
-            candidate_idxs = candidate_idxs[~head_candidates]
+        # Nearest to the point the cursor is moved to, not the raw box centre:
+        # a body is aimed at above its centre, a head at its own centre.
+        aim_points = self._aim_points(boxes, classes)
+        distances_sq = np.sum((aim_points - center) ** 2, axis=1)
+
+        # aim_radius = 0 keeps the whole detection window eligible.
+        aim_radius = int(getattr(cfg, "aim_radius", 0))
+        if aim_radius > 0:
+            within = distances_sq <= float(aim_radius) ** 2
+            candidate_idxs = candidate_idxs[within[candidate_idxs]]
             if candidate_idxs.size == 0:
                 return None
-            size_factor = np.maximum(boxes[:, 2] * boxes[:, 3], 1.0)
-            distances_sq = distances_sq / size_factor
-        elif np.any(head_candidates):
-            candidate_idxs = candidate_idxs[head_candidates]
 
-        nearest_idx = candidate_idxs[np.argmin(distances_sq[candidate_idxs])]
+        bodies = candidate_idxs[classes[candidate_idxs] != HEAD_CLASS_ID]
+        heads = candidate_idxs[classes[candidate_idxs] == HEAD_CLASS_ID]
+
+        if cfg.disable_headshot:
+            target_idxs = bodies
+        else:
+            target_idxs = bodies if bodies.size else heads
+        if target_idxs.size == 0:
+            return None
+
+        nearest_idx = target_idxs[np.argmin(distances_sq[target_idxs])]
+        if not cfg.disable_headshot:
+            nearest_idx = self._prefer_head(boxes, heads, nearest_idx)
         return Target(*boxes[nearest_idx, :4], classes[nearest_idx])
+
+    @staticmethod
+    def _aim_points(boxes, classes):
+        points = boxes[:, :2].astype(np.float32, copy=True)
+        heads = np.array([is_head_class(cls) for cls in classes], dtype=bool)
+        points[:, 1] -= np.where(heads, 0.0, cfg.body_y_offset * boxes[:, 3])
+        return points
+
+    @staticmethod
+    def _prefer_head(boxes, heads, body_idx):
+        # Aim at the head belonging to the closest body rather than at whatever
+        # head happens to be closest, which can belong to another player.
+        if heads.size == 0:
+            return body_idx
+        body = boxes[body_idx]
+        inside = np.abs(boxes[heads, 0] - body[0]) <= body[2] / 2
+        inside &= np.abs(boxes[heads, 1] - body[1]) <= body[3] / 2
+        candidates = heads[inside]
+        return body_idx if candidates.size == 0 else candidates[0]
 
     def _get_center(self):
         key = (capture.screen_x_center, capture.screen_y_center)

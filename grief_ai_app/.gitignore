@@ -169,5 +169,10 @@ __pycache__/
 helper_ui/dist/
 .helper_system_meta_cache.json
 main.zip
+status.json
+status.tmp
+diagnostics.log
+profiles/
+*.bak
 temp_extract/
 *.py[cod]

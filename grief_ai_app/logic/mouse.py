@@ -45,6 +45,8 @@ class MouseThread:
         self.section_size_x = self.screen_width / 100
         self.section_size_y = self.screen_height / 100
         self._warned_input_unavailable = False
+        self.residual_x = 0.0
+        self.residual_y = 0.0
 
     def get_arch(self):
         if cfg.AI_enable_AMD:
@@ -184,8 +186,9 @@ class MouseThread:
         mouse_move_x = offset_x * degrees_per_pixel_x
         mouse_move_y = offset_y * degrees_per_pixel_y
 
-        # Apply smoothing
-        alpha = 0.85
+        # Apply smoothing: aim_smoothing 1.0 follows the target directly, lower
+        # values spread the correction over more frames.
+        alpha = min(max(float(getattr(cfg, "aim_smoothing", 0.85)), 0.05), 1.0)
         if not hasattr(self, 'last_move_x'):
             self.last_move_x, self.last_move_y = 0, 0
 
@@ -201,24 +204,34 @@ class MouseThread:
         return move_x, move_y
 
     def move_mouse(self, x, y, shooting_state):
-        move_x = int(x)
-        move_y = int(y)
+        if not (shooting_state or cfg.mouse_auto_aim):
+            self.residual_x = self.residual_y = 0.0
+            return
+
+        # Mouse counts are whole numbers: rounding every frame would drop the
+        # sub-count part of the movement and leave the cursor a few pixels short
+        # of the target, so the remainder is carried into the next frame.
+        self.residual_x += x
+        self.residual_y += y
+        move_x = int(self.residual_x)
+        move_y = int(self.residual_y)
+        self.residual_x -= move_x
+        self.residual_y -= move_y
         if move_x == 0 and move_y == 0:
             return
 
-        if shooting_state or cfg.mouse_auto_aim:
-            if not cfg.mouse_ghub and not cfg.arduino_move and not cfg.mouse_rzr:
-                if not input_backend.move_mouse(move_x, move_y):
-                    if not self._warned_input_unavailable:
-                        logger.warning("[Mouse] Native mouse movement backend is unavailable on this platform.")
-                        self._warned_input_unavailable = True
-            elif cfg.mouse_ghub:
-                self.ghub.mouse_xy(move_x, move_y)
-            elif cfg.arduino_move:
-                from logic.arduino import arduino
-                arduino.move(move_x, move_y)
-            elif cfg.mouse_rzr:
-                self.rzr.mouse_move(move_x, move_y, True)
+        if not cfg.mouse_ghub and not cfg.arduino_move and not cfg.mouse_rzr:
+            if not input_backend.move_mouse(move_x, move_y):
+                if not self._warned_input_unavailable:
+                    logger.warning("[Mouse] Native mouse movement backend is unavailable on this platform.")
+                    self._warned_input_unavailable = True
+        elif cfg.mouse_ghub:
+            self.ghub.mouse_xy(move_x, move_y)
+        elif cfg.arduino_move:
+            from logic.arduino import arduino
+            arduino.move(move_x, move_y)
+        elif cfg.mouse_rzr:
+            self.rzr.mouse_move(move_x, move_y, True)
 
     def get_shooting_key_state(self):
         for key_name in cfg.hotkey_targeting_list:

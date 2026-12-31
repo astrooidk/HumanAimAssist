@@ -40,6 +40,8 @@ class Config:
                 "disable_headshot": "false",
                 "disable_prediction": "false",
                 "prediction_interval": "0.05",
+                "aim_smoothing": "0.85",
+                "aim_radius": "0",
             },
             "Hotkeys": {
                 "hotkey_targeting": "RightMouseButton",
@@ -88,6 +90,11 @@ class Config:
                 "overlay_show_target_prediction_line": "false",
                 "overlay_show_labels": "true",
                 "overlay_show_conf": "false",
+                "overlay_show_radius": "false",
+                "star_radius": "15",
+                "star_color": "#338aff",
+                "star_width": "2",
+                "star_speed": "4.0",
             },
             "Debug window": {
                 "show_window": "false",
@@ -243,6 +250,8 @@ class Config:
         self.disable_headshot = self._ensure_and_get(s, "disable_headshot", False, self._to_bool)
         self.disable_prediction = self._ensure_and_get(s, "disable_prediction", False, self._to_bool)
         self.prediction_interval = self._ensure_and_get(s, "prediction_interval", 0.05, float)
+        self.aim_smoothing = self._ensure_and_get(s, "aim_smoothing", 0.85, float)
+        self.aim_radius = self._ensure_and_get(s, "aim_radius", 0, int)
 
         # Hotkeys
         s = "Hotkeys"
@@ -298,6 +307,11 @@ class Config:
         self.overlay_show_target_prediction_line = self._ensure_and_get(s, "overlay_show_target_prediction_line", False, self._to_bool)
         self.overlay_show_labels = self._ensure_and_get(s, "overlay_show_labels", True, self._to_bool)
         self.overlay_show_conf = self._ensure_and_get(s, "overlay_show_conf", False, self._to_bool)
+        self.overlay_show_radius = self._ensure_and_get(s, "overlay_show_radius", False, self._to_bool)
+        self.star_radius = self._ensure_and_get(s, "star_radius", 15, int)
+        self.star_color = self._ensure_and_get(s, "star_color", "#338aff", str)
+        self.star_width = self._ensure_and_get(s, "star_width", 2, int)
+        self.star_speed = self._ensure_and_get(s, "star_speed", 4.0, float)
 
         # Debug window
         s = "Debug window"

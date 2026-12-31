@@ -60,7 +60,7 @@ const HELPER_TOKEN_COOKIE = "griefai_helper_token";
 const HELPER_TOKEN_HEADER = "X-Griefai-Helper-Token";
 
 const CONSOLE_BACKGROUND_LINES = [
-  "jewware@helper:~$ boot --quiet --profile dark",
+  "aimtrainer@helper:~$ boot --quiet --profile dark",
   "[watch] config.ini version poll interval=5000ms",
   "[capture] standby fps_cap=60",
   "[models] scan ./models/*.pt ./models/*.onnx ./models/*.engine",
@@ -72,7 +72,7 @@ const CONSOLE_BACKGROUND_LINES = [
   "telemetry cpu=low gpu=idle redraw=css-only",
   "kernel matrix-rain alpha=0.08",
   "watchdog no-canvas no-timers no-audio",
-  "jewware@helper:~$ tail -f runtime.log",
+  "aimtrainer@helper:~$ tail -f runtime.log",
   "status ready"
 ];
 
@@ -930,7 +930,7 @@ function App() {
     return (
       <div className="loading">
         <ConsoleBackdrop />
-        <span>Loading Jewware Helper...</span>
+        <span>Loading Aim Trainer Helper...</span>
       </div>
     );
   }
@@ -957,7 +957,7 @@ function App() {
         <div className="brand">
           <div className="brand-mark">JW</div>
           <div>
-            <h1>Jewware Helper</h1>
+            <h1>Aim Trainer Helper</h1>
           </div>
         </div>
 

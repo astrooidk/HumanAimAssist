@@ -3,6 +3,7 @@ from __future__ import annotations
 import importlib
 import os
 import sys
+import time
 
 if getattr(sys, "frozen", False):
     os.chdir(os.path.dirname(sys.executable))
@@ -81,6 +82,15 @@ def perform_detection(model, image, tracker: ByteTrackTracker | None = None):
     return tracker.update(detections)
 
 
+def count_detections(result):
+    if result is None:
+        return 0
+    if isinstance(result, sv.Detections):
+        return len(result)
+    boxes = getattr(result, "boxes", None)
+    return 0 if boxes is None else len(boxes)
+
+
 def smoke_tracker(tracker):
     """Run ByteTrack association on synthetic detections for the smoke test."""
     for _ in range(3):
@@ -119,10 +129,12 @@ def smoke_test():
         try:
             canvas = tkinter.Canvas(root)
             draw_star(canvas, 50, 50, 0.0)
-            if len(canvas.find_withtag('reticle')) != 2:
+            stars = [item for item in canvas.find_withtag('reticle') if canvas.type(item) == 'polygon']
+            if len(stars) != 2:
                 raise RuntimeError("Overlay canvas did not draw the reticle")
         finally:
             root.destroy()
+
     model = load_model()
     sample = np.zeros((cfg.detection_window_height, cfg.detection_window_width, 3), dtype=np.uint8)
     tracker = ByteTrackTracker() if not cfg.disable_tracker else None
@@ -155,6 +167,8 @@ def init():
     from logic.frame_parser import frameParser
     from logic.hotkeys_watcher import hotkeys_watcher
     from logic.shooting import shooting
+    from logic.platform import input_backend
+    from logic.status import write_status
 
     tracker = ByteTrackTracker() if not cfg.disable_tracker else None
 
@@ -163,6 +177,10 @@ def init():
     except Exception as exc:
         logger.error(f"An error occurred when loading the AI model:\n{exc}")
         raise SystemExit(1)
+
+    fps = 0.0
+    last_frame_at = time.monotonic()
+    next_status_at = 0.0
 
     while True:
         image = capture.get_new_frame()
@@ -186,6 +204,19 @@ def init():
         if cfg.show_window or cfg.show_overlay:
             visuals.submit_frame(image)
 
+        # Live status for the launcher window, at most twice a second.
+        now = time.monotonic()
+        elapsed = now - last_frame_at
+        last_frame_at = now
+        if elapsed > 0:
+            fps = fps * 0.8 + (1 / elapsed) * 0.2
+        if now >= next_status_at:
+            next_status_at = now + 0.5
+            aiming = any(input_backend.is_pressed(name) for name in cfg.hotkey_targeting_list)
+            write_status(running=True, fps=round(fps, 1), detections=int(count_detections(result)),
+                         aiming=bool(aiming), paused=bool(hotkeys_watcher.app_pause),
+                         model=cfg.AI_model_name)
+
 
 def hold_console_open():
     """Keep the console window visible when the frozen app stops on an error."""
@@ -197,17 +228,29 @@ def hold_console_open():
         pass
 
 
+def run_worker():
+    try:
+        init()
+    except SystemExit as exc:
+        if exc.code not in (0, None):
+            hold_console_open()
+        raise
+    except Exception:
+        logger.exception("Aim Trainer stopped after an unexpected error.")
+        hold_console_open()
+        raise
+
+
 if __name__ == "__main__":
     if "--smoke-test" in sys.argv[1:]:
+        if sys.platform == "win32":
+            from logic.ui_panel import self_check
+            self_check()
         smoke_test()
+    elif "--worker" in sys.argv[1:]:
+        run_worker()
+    elif sys.platform == "win32":
+        from logic.ui_panel import main
+        main()
     else:
-        try:
-            init()
-        except SystemExit as exc:
-            if exc.code not in (0, None):
-                hold_console_open()
-            raise
-        except Exception:
-            logger.exception("Jewware stopped after an unexpected error.")
-            hold_console_open()
-            raise
+        run_worker()

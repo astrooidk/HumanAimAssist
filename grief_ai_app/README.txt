@@ -1,16 +1,16 @@
-Jewware - main app (revamped old project)
-========================================
+Aim Trainer - main app (revamped old project)
+=========================================
 
-This is the main Jewware app: the older project, revamped and renamed to
-Jewware. It sits alongside the single-file alternate build (grief_ai.py at
+This is the main Aim Trainer app: the older project, revamped and renamed to
+Aim Trainer. It sits alongside the single-file alternate build (grief_ai.py at
 the repo root) - run whichever you prefer.
 
 Run it (Windows)
 ----------------
 - Aim assistant:  run_ai.bat     (creates .venv, installs deps, runs run.py)
 - Helper UI:      run_helper.bat (FastAPI + React UI on http://127.0.0.1:8501)
-- EXE build:      see the Releases page; extract Jewware.zip, then run
-                  Jewware.exe from the extracted folder (CPU ONNX runtime included).
+- EXE build:      see the Releases page; extract AimTrainer.zip, then run
+                  AimTrainer.exe from the extracted folder (CPU ONNX runtime included).
                   If startup fails, the console waits for Enter to show the error.
 
 Run it (Linux)
@@ -29,9 +29,35 @@ preprocessing and ByteTrack tracker as the PyTorch path, so detections match it
 closely. CPU inference is slower than CUDA: `ai_device` is ignored, and
 `ai_model_image_size` cannot change the bundled ONNX model's fixed input.
 
+Control panel (Windows release)
+--------------------------------
+AimTrainer.exe opens a control window and starts the capture/aim worker as a
+child process, so the console stays free for diagnostics.
+
+- Status tab: live capture FPS, detection count, whether the aim key is held,
+  pause state, Run diagnostics and Copy report.
+- Aim tab: sensitivity, DPI, field of view, smoothing (aim_smoothing), aim
+  radius in pixels (aim_radius, 0 = off), body aim point, prediction strength,
+  confidence, capture FPS, activation key, headshot/hideout/prediction/tracker
+  switches. Settings tagged "restart" need the worker restarted.
+- Look tab: crosshair size, line width, colour, spin speed (0 = still), the aim
+  radius ring and the overlay/detection toggles, with a live preview.
+- Profiles tab: save the panel values as ./profiles/<name>.ini, load, rename or
+  delete them.
+
+Nothing is written to config.ini until Save & apply, because the worker reloads
+the file (and restarts capture) whenever its modification time changes. Restore
+defaults resets the panel to the shipped values; Reload file discards edits.
+Runtime state lives in status.json and diagnostics.log beside the EXE.
+
 What changed from the old project
 ----------------------------------
-- Visible branding, titles, and startup banner: everything is Jewware now.
+- Visible branding, titles, and startup banner: everything is Aim Trainer now.
+- Targeting picks the detection closest to the aim point (the body point above
+  box centre, or the head centre) and aims at that player's head when a head
+  detection sits inside its body box, instead of at the nearest head anywhere.
+  Holding hotkey_targeting moves the cursor there; sub-count movement is carried
+  between frames so the cursor settles on the target instead of stalling short.
 - The Windows release uses CPU ONNX inference and ByteTrack, and does not bundle PyTorch or Ultralytics.
 - The overlay draws a spinning six-pointed star at the screen centre; set
   show_overlay = False / overlay_show_borders = True in config.ini to go back to
