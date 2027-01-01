@@ -1207,23 +1207,19 @@ bool load_test_frame(const std::filesystem::path& path, Frame& frame, int* sourc
                                    WICBitmapPaletteTypeCustom);
         UINT width = 0, height = 0;
         if (SUCCEEDED(hr)) hr = converter->GetSize(&width, &height);
-        if (SUCCEEDED(hr) && width > 0 && height > 0 && width <= 8192 && height <= 8192) {
+        if (SUCCEEDED(hr) && width > 0 && height > 0 && width <= 4096 && height <= 4096) {
             if (source_width != nullptr) *source_width = static_cast<int>(width);
             if (source_height != nullptr) *source_height = static_cast<int>(height);
             std::vector<std::uint8_t> pixels(static_cast<std::size_t>(width) * height * 4U);
             hr = converter->CopyPixels(nullptr, width * 4U, static_cast<UINT>(pixels.size()), pixels.data());
             if (SUCCEEDED(hr)) {
-                const int target_w = 320;
-                const int target_h = 320;
-                frame.width = target_w;
-                frame.height = target_h;
-                frame.bgr.assign(static_cast<std::size_t>(target_w) * target_h * 3U, 0);
-                for (int y = 0; y < target_h; ++y) {
-                    const UINT sy = std::min(height - 1, static_cast<UINT>(y) * height / static_cast<UINT>(target_h));
-                    for (int x = 0; x < target_w; ++x) {
-                        const UINT sx = std::min(width - 1, static_cast<UINT>(x) * width / static_cast<UINT>(target_w));
-                        const auto* src = pixels.data() + (static_cast<std::size_t>(sy) * width + sx) * 4U;
-                        auto* dst = frame.bgr.data() + (static_cast<std::size_t>(y) * target_w + x) * 3U;
+                frame.width = static_cast<int>(width);
+                frame.height = static_cast<int>(height);
+                frame.bgr.assign(static_cast<std::size_t>(width) * height * 3U, 0);
+                for (UINT y = 0; y < height; ++y) {
+                    for (UINT x = 0; x < width; ++x) {
+                        const auto* src = pixels.data() + (static_cast<std::size_t>(y) * width + x) * 4U;
+                        auto* dst = frame.bgr.data() + (static_cast<std::size_t>(y) * width + x) * 3U;
                         dst[0] = src[0];
                         dst[1] = src[1];
                         dst[2] = src[2];
@@ -1238,6 +1234,34 @@ bool load_test_frame(const std::filesystem::path& path, Frame& frame, int* sourc
     if (decoder != nullptr) decoder->Release();
     factory->Release();
     return ok;
+}
+
+Frame crop_test_frame(const Frame& source, int left, int top, int width, int height) {
+    Frame crop;
+    crop.width = width;
+    crop.height = height;
+    crop.bgr.resize(static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 3U);
+    for (int y = 0; y < height; ++y) {
+        const int sy = std::clamp(top + y, 0, source.height - 1);
+        for (int x = 0; x < width; ++x) {
+            const int sx = std::clamp(left + x, 0, source.width - 1);
+            const auto* src = source.bgr.data() +
+                              (static_cast<std::size_t>(sy) * source.width + sx) * 3U;
+            auto* dst = crop.bgr.data() + (static_cast<std::size_t>(y) * width + x) * 3U;
+            dst[0] = src[0];
+            dst[1] = src[1];
+            dst[2] = src[2];
+        }
+    }
+    return crop;
+}
+
+Frame swap_red_blue(const Frame& source) {
+    Frame swapped = source;
+    for (std::size_t index = 0; index + 2 < swapped.bgr.size(); index += 3) {
+        std::swap(swapped.bgr[index], swapped.bgr[index + 2]);
+    }
+    return swapped;
 }
 }  // namespace
 
@@ -1316,45 +1340,60 @@ bool run_windows_self_test(const std::filesystem::path& model_path,
                     out << "[INFO] first frame mean pixel value " << mean_luma << '\n';
                 }
                 std::size_t total_detections = 0;
-                std::size_t total_low_detections = 0;
+                std::size_t crops_with_detections = 0;
+                std::size_t crops_tested = 0;
                 std::size_t target_detections = 0;
                 std::map<int, int> class_histogram;
                 Detection best_target;
                 float best_confidence = -1.0F;
                 bool have_target = false;
                 bool debug_logged = false;
+                float best_scene_score = -1.0F;
+                Frame diagnostic_crop;
                 for (const auto& frame : frames) {
-                    InferenceDebug debug;
-                    std::vector<Detection> detections;
-                    try {
-                        detections = model.infer(frame, 20, debug_logged ? nullptr : &debug);
-                    } catch (const std::exception& exception) {
-                        line(false, std::string("real frame inference threw: ") + exception.what());
-                        break;
-                    }
-                    if (!debug_logged) {
-                        debug_logged = true;
-                        std::string shape_text;
-                        for (const auto value : debug.shape) shape_text += std::to_string(value) + " ";
-                        out << "[INFO] output shape [" << shape_text << "] layout " << debug.layout
-                            << " anchors " << debug.anchors << " best score " << debug.best_score
-                            << " scored>=0.2 " << debug.anchors_scored_above_20_percent << " logit-like "
-                            << debug.anchors_logit_like << " value range [" << debug.min_value << ", "
-                            << debug.max_value << "]\n";
-                    }
-                    std::vector<Detection> low_detections = model.infer(frame, 1);
-                    total_low_detections += low_detections.size();
-                    DetectionTracker tracker;
-                    const auto tracked = tracker.update(detections);
-                    for (const auto& detection : tracked) {
-                        ++total_detections;
-                        ++class_histogram[detection.class_id];
-                        if (detection.class_id == 0 || detection.class_id == 1) {
-                            ++target_detections;
-                            if (detection.confidence > best_confidence) {
-                                best_confidence = detection.confidence;
-                                best_target = detection;
-                                have_target = true;
+                    if (frame.width < 320 || frame.height < 320) continue;
+                    const int max_x = frame.width - 320;
+                    const int max_y = frame.height - 320;
+                    const int xs[3] = {0, max_x / 2, max_x};
+                    const int ys[3] = {0, max_y / 2, max_y};
+                    for (int yi = 0; yi < 3; ++yi) {
+                        for (int xi = 0; xi < 3; ++xi) {
+                            const Frame crop = crop_test_frame(frame, xs[xi], ys[yi], 320, 320);
+                            if (diagnostic_crop.bgr.empty()) diagnostic_crop = crop;
+                            InferenceDebug debug;
+                            std::vector<Detection> detections;
+                            try {
+                                detections = model.infer(crop, 20, debug_logged ? nullptr : &debug);
+                            } catch (const std::exception& exception) {
+                                line(false, std::string("real frame inference threw: ") + exception.what());
+                                break;
+                            }
+                            if (!debug_logged) {
+                                debug_logged = true;
+                                std::string shape_text;
+                                for (const auto value : debug.shape) shape_text += std::to_string(value) + " ";
+                                out << "[INFO] output shape [" << shape_text << "] layout " << debug.layout
+                                    << " anchors " << debug.anchors << " best score " << debug.best_score
+                                    << " scored>=0.2 " << debug.anchors_scored_above_20_percent << " logit-like "
+                                    << debug.anchors_logit_like << " value range [" << debug.min_value << ", "
+                                    << debug.max_value << "]\n";
+                            }
+                            best_scene_score = std::max(best_scene_score, debug.best_score);
+                            ++crops_tested;
+                            if (!detections.empty()) ++crops_with_detections;
+                            DetectionTracker tracker;
+                            const auto tracked = tracker.update(detections);
+                            for (const auto& detection : tracked) {
+                                ++total_detections;
+                                ++class_histogram[detection.class_id];
+                                if (detection.class_id == 0 || detection.class_id == 1) {
+                                    ++target_detections;
+                                    if (detection.confidence > best_confidence) {
+                                        best_confidence = detection.confidence;
+                                        best_target = detection;
+                                        have_target = true;
+                                    }
+                                }
                             }
                         }
                     }
@@ -1364,9 +1403,20 @@ bool run_windows_self_test(const std::filesystem::path& model_path,
                     histogram_text += std::to_string(class_id) + ":" + std::to_string(count) + " ";
                 }
                 line(total_detections > 0,
-                     "real frame inference produced " + std::to_string(total_detections) +
-                         " detections (classes: " + (histogram_text.empty() ? "none" : histogram_text) +
-                         "; low-confidence boxes: " + std::to_string(total_low_detections) + ")");
+                     "native-resolution 320x320 crops produced " + std::to_string(total_detections) +
+                         " detections in " + std::to_string(crops_with_detections) + "/" +
+                         std::to_string(crops_tested) + " crops (classes: " +
+                         (histogram_text.empty() ? "none" : histogram_text) + "; best scene score " +
+                         std::to_string(best_scene_score) + ")");
+                if (!have_target && !diagnostic_crop.bgr.empty()) {
+                    InferenceDebug swapped_debug;
+                    const auto swapped_frame = swap_red_blue(diagnostic_crop);
+                    try {
+                        static_cast<void>(model.infer(swapped_frame, 20, &swapped_debug));
+                    } catch (...) {
+                    }
+                    out << "[INFO] red/blue swapped channel check best score " << swapped_debug.best_score << '\n';
+                }
                 line(have_target, "real frames contain " + std::to_string(target_detections) +
                                       " player/head detections");
                 if (have_target) {
