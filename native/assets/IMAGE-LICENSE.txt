@@ -1,0 +1,6 @@
+Splash portrait: Benjamin Netanyahu, February 2023
+Author: Avi Ohayon / Government Press Office of Israel
+Source: https://commons.wikimedia.org/wiki/File:Benjamin_Netanyahu,_February_2023.jpg
+License: Creative Commons Attribution-ShareAlike 3.0 Unported (CC BY-SA 3.0)
+License text: https://creativecommons.org/licenses/by-sa/3.0/
+This project uses the portrait in the startup splash screen without image edits.

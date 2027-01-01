@@ -1,6 +1,5 @@
 import time
 import math
-import os
 import supervision as sv
 
 from logic.config_watcher import cfg
@@ -8,12 +7,6 @@ from logic.visual import visuals
 from logic.shooting import shooting
 from logic.logger import logger
 from logic.platform import input_backend
-
-if cfg.mouse_rzr:
-    from logic.rzctl import RZCONTROL
-
-if cfg.arduino_move or cfg.arduino_shoot:
-    from logic.arduino import arduino
 
 class MouseThread:
     def __init__(self):
@@ -61,16 +54,8 @@ class MouseThread:
         return f'cuda:{cfg.AI_device}'
 
     def setup_hardware(self):
-        if cfg.mouse_ghub and not hasattr(self, 'ghub'):
-            from logic.ghub import gHub
-            self.ghub = gHub
-
-        if cfg.mouse_rzr and not hasattr(self, 'rzr'):
-            from logic.rzctl import RZCONTROL
-            dll_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "rzctl.dll")
-            self.rzr = RZCONTROL(dll_path)
-            if not self.rzr.init():
-                logger.error("Failed to initialize rzctl")
+        """Keep cursor control on the standard, user-visible system backend."""
+        return None
 
     def process_data(self, data):
         if isinstance(data, sv.Detections):
@@ -203,14 +188,12 @@ class MouseThread:
 
         return move_x, move_y
 
-    def move_mouse(self, x, y, shooting_state):
-        if not (shooting_state or cfg.mouse_auto_aim):
+    def move_mouse(self, x, y, activation_held):
+        if not activation_held:
             self.residual_x = self.residual_y = 0.0
             return
 
-        # Mouse counts are whole numbers: rounding every frame would drop the
-        # sub-count part of the movement and leave the cursor a few pixels short
-        # of the target, so the remainder is carried into the next frame.
+        # Preserve fractional deltas to avoid rounding away small corrections.
         self.residual_x += x
         self.residual_y += y
         move_x = int(self.residual_x)
@@ -220,18 +203,16 @@ class MouseThread:
         if move_x == 0 and move_y == 0:
             return
 
-        if not cfg.mouse_ghub and not cfg.arduino_move and not cfg.mouse_rzr:
-            if not input_backend.move_mouse(move_x, move_y):
-                if not self._warned_input_unavailable:
-                    logger.warning("[Mouse] Native mouse movement backend is unavailable on this platform.")
-                    self._warned_input_unavailable = True
-        elif cfg.mouse_ghub:
-            self.ghub.mouse_xy(move_x, move_y)
-        elif cfg.arduino_move:
-            from logic.arduino import arduino
-            arduino.move(move_x, move_y)
-        elif cfg.mouse_rzr:
-            self.rzr.mouse_move(move_x, move_y, True)
+        if not input_backend.move_mouse(move_x, move_y) and not self._warned_input_unavailable:
+            logger.warning("[Mouse] Standard mouse movement is unavailable on this platform.")
+            self._warned_input_unavailable = True
+
+    def deactivate(self):
+        self.residual_x = self.residual_y = 0.0
+        self.prev_time = None
+        self.prev_distance = None
+        self.last_move_x = 0.0
+        self.last_move_y = 0.0
 
     def get_shooting_key_state(self):
         for key_name in cfg.hotkey_targeting_list:

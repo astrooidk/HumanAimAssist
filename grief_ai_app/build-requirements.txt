@@ -1,0 +1,15 @@
+numpy
+opencv-python
+onnxruntime
+mss
+screeninfo
+pywin32
+pynput
+pyserial
+psutil
+bettercam
+supervision
+trackers
+ultralytics
+onnx
+pyinstaller>=6.0,<7

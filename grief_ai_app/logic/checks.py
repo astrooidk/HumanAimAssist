@@ -6,6 +6,7 @@ import importlib.util
 from logic.config_watcher import cfg
 from logic.logger import logger
 from logic.platform import IS_WINDOWS, IS_LINUX
+from logic.resources import resource_path
 
 
 def Warnings():
@@ -25,21 +26,8 @@ def Warnings():
     if cfg.AI_conf <= 0.10:
         logger.warning("A small value of `AI_conf ` can lead to a large number of false positives.")
 
-    # Mouse
-    if IS_WINDOWS:
-        if not any([cfg.mouse_ghub, cfg.arduino_move, cfg.mouse_rzr]):
-            logger.warning("win32api is detected in some games.")
-        if cfg.mouse_ghub and not cfg.arduino_move and not cfg.arduino_shoot:
-            logger.warning("ghub is detected in some games.")
-        if not cfg.arduino_move:
-            logger.warning("Using standard libraries for mouse moving such as `win32` or `Ghub driver` without bypassing, for example, how Arduino can speed up the account blocking process, use it at your own risk.")
-        if not cfg.arduino_shoot and cfg.auto_shoot:
-            logger.warning("Using standard libraries for mouse shooting such as `win32` or `Ghub driver` without bypassing, for example, how Arduino can speed up the account blocking process, use it at your own risk.")
-    elif IS_LINUX and importlib.util.find_spec("pynput") is None:
-        logger.warning("pynput is not installed. Ubuntu hotkeys and native mouse input will be unavailable.")
-    selected_methods = sum([cfg.arduino_move, cfg.mouse_ghub, cfg.mouse_rzr])
-    if selected_methods > 1:
-        raise ValueError("WARNING: You use more than one mouse input method.")
+    if IS_LINUX and importlib.util.find_spec("pynput") is None:
+        logger.warning("pynput is not installed. Hotkeys and standard mouse input will be unavailable.")
 
     # Debug
     if cfg.show_window:
@@ -96,6 +84,34 @@ def _validate_capture_config():
         raise SystemExit(1)
 
 
+def _validate_safe_input_config():
+    unsupported = [
+        name for name, enabled in (
+            ("mouse_auto_aim", cfg.mouse_auto_aim),
+            ("auto_shoot", cfg.auto_shoot),
+            ("triggerbot", cfg.triggerbot),
+            ("force_click", cfg.force_click),
+            ("mouse_ghub", cfg.mouse_ghub),
+            ("mouse_rzr", cfg.mouse_rzr),
+            ("arduino_move", cfg.arduino_move),
+            ("arduino_shoot", cfg.arduino_shoot),
+        )
+        if enabled
+    ]
+    if unsupported:
+        options = ", ".join(unsupported)
+        logger.error(
+            f"Unsupported input options are enabled: {options}. Set them to false. "
+            "This build only moves the cursor while a configured activation key is held; "
+            "automatic clicks and hardware-specific input are disabled."
+        )
+        raise SystemExit(1)
+
+    if not cfg.hotkey_targeting_list:
+        logger.error("Set at least one hotkey_targeting key to enable hold-to-activate cursor assistance.")
+        raise SystemExit(1)
+
+
 def _validate_torch_device():
     if cfg.AI_model_name.lower().endswith(".onnx") or _is_cpu_device() or cfg.AI_enable_AMD:
         return
@@ -130,11 +146,13 @@ def _validate_torch_device():
 def run_checks():
     os.makedirs("screenshots", exist_ok=True)
 
+    _validate_safe_input_config()
     _validate_capture_config()
     _validate_torch_device()
 
-    if not os.path.exists(f"models/{cfg.AI_model_name}"):
-        logger.error(f"The AI model {cfg.AI_model_name} has not been found! Check the correctness of the model name in the AI_model_name option.")
+    model_path = resource_path(os.path.join("models", cfg.AI_model_name))
+    if not model_path.is_file():
+        logger.error(f"The AI model {cfg.AI_model_name} has not been found at {model_path}! Check the AI_model_name option and the extracted model files.")
         raise SystemExit(1)
 
     Warnings()

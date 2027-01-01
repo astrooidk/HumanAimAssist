@@ -8,6 +8,7 @@ import numpy as np
 
 from logic.config_watcher import cfg
 from logic.logger import logger
+from logic.resources import resource_path
 
 
 class Capture(threading.Thread):
@@ -40,6 +41,9 @@ class Capture(threading.Thread):
         self._circle_mask_shape = None
 
         self.running = True
+        self._capture_metric_at = time.perf_counter()
+        self._capture_frame_count = 0
+        self._capture_fps = 0.0
 
         if self._capture_backend is None:
             raise SystemExit(1)
@@ -67,6 +71,8 @@ class Capture(threading.Thread):
             backend,
             cfg.detection_window_width,
             cfg.detection_window_height,
+            cfg.detection_window_x_offset,
+            cfg.detection_window_y_offset,
             cfg.capture_fps,
             cfg.bettercam_monitor_id,
             cfg.bettercam_gpu_id,
@@ -112,8 +118,8 @@ class Capture(threading.Thread):
         )
         region = self.calculate_screen_offset(
             custom_region=(self.bc.width, self.bc.height) if len(self._custom_region) == 0 else self._custom_region,
-            x_offset=self._offset_x if self._offset_x is not None else 0,
-            y_offset=self._offset_y if self._offset_y is not None else 0
+            x_offset=cfg.detection_window_x_offset,
+            y_offset=cfg.detection_window_y_offset
         )
         if not self.bc.is_capturing:
             self.bc.start(
@@ -143,6 +149,7 @@ class Capture(threading.Thread):
                 frame = self.capture_frame()
                 if frame is not None:
                     self._publish_frame(frame)
+                    self._record_capture_frame()
 
                 if self._capture_backend != "bettercam":
                     next_frame_at = self._sleep_until_next_frame(next_frame_at)
@@ -185,6 +192,18 @@ class Capture(threading.Thread):
             except queue.Empty:
                 pass
             self.frame_queue.put_nowait(frame)
+
+    def _record_capture_frame(self):
+        self._capture_frame_count += 1
+        now = time.perf_counter()
+        elapsed = now - self._capture_metric_at
+        if elapsed >= 1.0:
+            self._capture_fps = self._capture_frame_count / elapsed
+            self._capture_frame_count = 0
+            self._capture_metric_at = now
+
+    def get_capture_fps(self):
+        return self._capture_fps
 
     def _sleep_until_next_frame(self, next_frame_at):
         next_frame_at += self._frame_interval
@@ -254,8 +273,8 @@ class Capture(threading.Thread):
             monitor.height,
             cfg.detection_window_width,
             cfg.detection_window_height,
-            0,
-            0,
+            cfg.detection_window_x_offset,
+            cfg.detection_window_y_offset,
         )
         left += monitor.x
         top += monitor.y
@@ -303,7 +322,7 @@ class Capture(threading.Thread):
     def print_startup_messages(self):
         version = 0
         try:
-            with open('./version', 'r') as f:
+            with resource_path('version').open('r', encoding='utf-8') as f:
                 version = f.readline().split('=')[1].strip()
         except FileNotFoundError:
             logger.info('(version file is not found)')

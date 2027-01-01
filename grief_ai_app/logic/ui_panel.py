@@ -20,6 +20,7 @@ from tkinter import messagebox, ttk
 
 from logic.buttons import Buttons
 from logic.overlay import star_points, STAR_RING_COLOR
+from logic.resources import resource_path
 from logic.status import read_status
 
 CONFIG_PATH = Path("config.ini")
@@ -579,7 +580,8 @@ class Panel:
         self.root.clipboard_append(self.report.get("1.0", "end-1c"))
 
     def _missing_files(self):
-        model = Path("models") / get_option(self.parser, "AI", "AI_model_name", "sunxds_0.8.0.pt")
+        model_name = get_option(self.parser, "AI", "AI_model_name", "sunxds_0.8.0.pt")
+        model = resource_path(Path("models") / model_name)
         return [str(path) for path in (CONFIG_PATH, model) if not path.is_file()]
 
     def _diagnose(self):

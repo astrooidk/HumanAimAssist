@@ -5,8 +5,13 @@ import os
 import sys
 import time
 
+import cv2
+
+from logic.resources import ensure_runtime_config, resource_path
+
 if getattr(sys, "frozen", False):
     os.chdir(os.path.dirname(sys.executable))
+    ensure_runtime_config()
 
 import numpy as np
 import supervision as sv
@@ -19,7 +24,9 @@ from logic.onnx_detector import ONNXDetector
 
 
 def load_model():
-    model_path = os.path.join("models", cfg.AI_model_name)
+    model_path = str(resource_path(os.path.join("models", cfg.AI_model_name)))
+    if getattr(sys, "frozen", False) and not cfg.AI_model_name.lower().endswith(".onnx"):
+        raise RuntimeError("This packaged build requires a CPU ONNX model. Set AI_model_name to an available .onnx file.")
     if cfg.AI_model_name.lower().endswith(".onnx"):
         model = ONNXDetector(model_path)
         logger.info(
@@ -63,7 +70,7 @@ def perform_detection(model, image, tracker: ByteTrackTracker | None = None):
             save=False,
             show=False,
             stream=True,
-            cfg="logic/tracker.yaml" if tracker else "logic/game.yaml",
+            cfg=str(resource_path("logic/tracker.yaml" if tracker else "logic/game.yaml")),
         )
         result = next(model.predict(**kwargs), None)
 
@@ -136,7 +143,18 @@ def smoke_test():
             root.destroy()
 
     model = load_model()
-    sample = np.zeros((cfg.detection_window_height, cfg.detection_window_width, 3), dtype=np.uint8)
+    sample_path = resource_path("media/tests/test_det.mp4")
+    video = cv2.VideoCapture(str(sample_path))
+    try:
+        if not video.isOpened():
+            raise RuntimeError(f"Could not open the bundled inference sample video: {sample_path}")
+        has_frame, sample = video.read()
+    finally:
+        video.release()
+    if not has_frame or sample is None:
+        raise RuntimeError(f"The bundled inference sample video has no readable frame: {sample_path}")
+    sample = cv2.resize(sample, (cfg.detection_window_width, cfg.detection_window_height))
+
     tracker = ByteTrackTracker() if not cfg.disable_tracker else None
     result = perform_detection(model, sample, tracker)
     if result is None:
@@ -166,7 +184,6 @@ def init():
     from logic.visual import visuals
     from logic.frame_parser import frameParser
     from logic.hotkeys_watcher import hotkeys_watcher
-    from logic.shooting import shooting
     from logic.platform import input_backend
     from logic.status import write_status
 
@@ -175,52 +192,77 @@ def init():
     try:
         model = load_model()
     except Exception as exc:
-        logger.error(f"An error occurred when loading the AI model:\n{exc}")
+        message = f"Model load failed: {exc}"
+        logger.error(message)
+        write_status(running=False, model_ready=False, error=message, reason="Model is not ready")
         raise SystemExit(1)
 
-    fps = 0.0
+    inference_fps = 0.0
     last_frame_at = time.monotonic()
     next_status_at = 0.0
+    write_status(running=True, model_ready=True, model=cfg.AI_model_name, capture_fps=0.0,
+                 inference_fps=0.0, detections=0, aiming=False, activation_held=False,
+                 paused=False, reason="Model ready · waiting for captured frames")
 
     while True:
         image = capture.get_new_frame()
-
+        now = time.monotonic()
         if image is None:
+            if now >= next_status_at:
+                next_status_at = now + 0.5
+                write_status(running=True, model_ready=True, model=cfg.AI_model_name,
+                             capture_fps=round(capture.get_capture_fps(), 1),
+                             inference_fps=round(inference_fps, 1), detections=0,
+                             aiming=False, activation_held=False,
+                             paused=bool(hotkeys_watcher.app_pause),
+                             reason="No frame received; check the selected capture source and region")
             continue
 
         if cfg.circle_capture:
             image = capture.convert_to_circle(image)
 
-        if hotkeys_watcher.app_pause != 0:
+        paused = hotkeys_watcher.app_pause != 0
+        if paused:
+            frameParser.deactivate()
             visuals.clear()
-            shooting.shoot(False, False)
             if cfg.show_window or cfg.show_overlay:
                 visuals.submit_frame(image)
-            continue
+            detections = 0
+            target_available = False
+        else:
+            result = perform_detection(model, image, tracker)
+            target_available = frameParser.parse(result)
+            detections = count_detections(result)
+            if cfg.show_window or cfg.show_overlay:
+                visuals.submit_frame(image)
 
-        result = perform_detection(model, image, tracker)
-        frameParser.parse(result)
-
-        if cfg.show_window or cfg.show_overlay:
-            visuals.submit_frame(image)
-
-        # Live status for the launcher window, at most twice a second.
         now = time.monotonic()
         elapsed = now - last_frame_at
         last_frame_at = now
         if elapsed > 0:
-            fps = fps * 0.8 + (1 / elapsed) * 0.2
+            inference_fps = inference_fps * 0.8 + (1 / elapsed) * 0.2
         if now >= next_status_at:
             next_status_at = now + 0.5
-            aiming = any(input_backend.is_pressed(name) for name in cfg.hotkey_targeting_list)
-            write_status(running=True, fps=round(fps, 1), detections=int(count_detections(result)),
-                         aiming=bool(aiming), paused=bool(hotkeys_watcher.app_pause),
-                         model=cfg.AI_model_name)
+            activation_held = any(input_backend.is_pressed(name) for name in cfg.hotkey_targeting_list)
+            aiming = bool(activation_held and target_available and not paused)
+            if paused:
+                reason = f"Paused · press {cfg.hotkey_pause} to resume"
+            elif aiming:
+                reason = f"Assist active · release {cfg.hotkey_targeting} to stop; {cfg.hotkey_pause} pauses"
+            elif activation_held:
+                reason = "Activation held · waiting for a target inside the aim radius"
+            else:
+                reason = f"Idle · hold {cfg.hotkey_targeting} to activate; {cfg.hotkey_pause} pauses"
+            write_status(running=True, model_ready=True, capture_fps=round(capture.get_capture_fps(), 1),
+                         inference_fps=round(inference_fps, 1), detections=int(detections),
+                         aiming=aiming, activation_held=bool(activation_held),
+                         target_available=bool(target_available), paused=bool(paused),
+                         model=cfg.AI_model_name, reason=reason)
 
 
 def hold_console_open():
-    """Keep the console window visible when the frozen app stops on an error."""
-    if not getattr(sys, "frozen", False):
+    """Keep an interactive, directly launched frozen worker's error visible."""
+    if not getattr(sys, "frozen", False) or "--worker" in sys.argv[1:]:
         return
     try:
         input("\nPress Enter to close this window...")
@@ -229,14 +271,25 @@ def hold_console_open():
 
 
 def run_worker():
+    from logic.status import read_status, write_status
+
+    write_status(running=False, model_ready=False, starting=True,
+                 error=None, reason="Running startup checks")
     try:
         init()
     except SystemExit as exc:
         if exc.code not in (0, None):
+            current = read_status(max_age=60.0)
+            if not current or not current.get("error"):
+                write_status(running=False, model_ready=False, starting=False,
+                             error="Startup checks failed; review the configuration and diagnostics.",
+                             reason="Could not start")
             hold_console_open()
         raise
-    except Exception:
+    except Exception as exc:
         logger.exception("Aim Trainer stopped after an unexpected error.")
+        write_status(running=False, model_ready=False, starting=False,
+                     error=f"Startup or worker error: {exc}", reason="Could not continue")
         hold_console_open()
         raise
 

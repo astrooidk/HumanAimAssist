@@ -1,88 +1,97 @@
-name: Build Aim Trainer (C++20)
+name: Build Aim Trainer (native Windows x64)
 
 on:
   workflow_dispatch:
     inputs:
       publish_release:
-        description: "Publish the tested EXE and ZIP to the latest GitHub Release"
+        description: "Publish the tested native Windows package"
         type: boolean
         default: false
   push:
     branches: [main]
     paths:
       - "native/**"
-      - "build_exe.bat"
+      - "models/**"
+      - "grief_ai_app/export_onnx.py"
       - "README.txt"
+      - "build_exe.bat"
+      - "native/build_windows.ps1"
+      - "grief_ai_app/build_windows.ps1"
+      - ".github/workflows/build-app-exe.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "native/**"
+      - "models/**"
+      - "grief_ai_app/export_onnx.py"
+      - "README.txt"
+      - "build_exe.bat"
+      - "native/build_windows.ps1"
+      - "grief_ai_app/build_windows.ps1"
       - ".github/workflows/build-app-exe.yml"
 
 permissions:
   contents: write
 
 concurrency:
-  group: aimtrainer-native-${{ github.ref }}
+  group: aimtrainer-build-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  build-app:
-    runs-on: windows-latest
-    timeout-minutes: 20
+  core-sanitizers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Check out project
         uses: actions/checkout@v4
 
-      - name: Configure C++20 build
-        run: cmake -S native -B build-native -A x64
+      - name: Configure C++20 tests with ASan and UBSan
+        run: >-
+          cmake -S native -B build-sanitized -DCMAKE_BUILD_TYPE=Debug
+          -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer"
+          -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"
 
-      - name: Build AimTrainer.exe
-        run: cmake --build build-native --config Release --parallel
+      - name: Build and run native regression tests
+        run: |
+          cmake --build build-sanitized --parallel
+          ctest --test-dir build-sanitized --output-on-failure
 
-      - name: Run core tests
-        run: ctest --test-dir build-native -C Release --output-on-failure
+  build-app:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - name: Check out project
+        uses: actions/checkout@v4
 
-      - name: Smoke-test Windows UI startup
+      - name: Set up Python for the .pt-to-ONNX packaging export only
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install CPU model-export dependencies
         shell: pwsh
         run: |
-          $exe = Get-ChildItem "build-native" -Filter "AimTrainer.exe" -Recurse |
-            Select-Object -First 1
-          if (-not $exe) { throw "AimTrainer.exe was not produced" }
-          $process = Start-Process -FilePath $exe.FullName -ArgumentList "--smoke-test" `
-            -WorkingDirectory $exe.DirectoryName -PassThru
-          if (-not $process.WaitForExit(30000)) {
-            Stop-Process -Id $process.Id -Force
-            throw "Windows UI smoke test timed out after 30 seconds"
-          }
-          if ($process.ExitCode -ne 0) {
-            throw "Windows UI smoke test failed with exit code $($process.ExitCode)"
-          }
-          Write-Host "Windows UI smoke test passed."
+          python -m pip install --upgrade pip
+          if ($LASTEXITCODE -ne 0) { throw "pip upgrade failed" }
+          python -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+          if ($LASTEXITCODE -ne 0) { throw "CPU PyTorch install failed" }
+          python -m pip install -r native/export-requirements.txt
+          if ($LASTEXITCODE -ne 0) { throw "Model export dependencies install failed" }
 
-      - name: Package ZIP and checksum
+      - name: Build, test, and package the native application
         shell: pwsh
         run: |
-          $ErrorActionPreference = "Stop"
-          $exe = Get-ChildItem "build-native" -Filter "AimTrainer.exe" -Recurse |
-            Select-Object -First 1
-          if (-not $exe) { throw "AimTrainer.exe was not produced" }
-          $stage = Join-Path $PWD "dist/AimTrainer"
-          New-Item -ItemType Directory -Force $stage | Out-Null
-          Copy-Item $exe.FullName (Join-Path $stage "AimTrainer.exe") -Force
-          Copy-Item "native/config.ini" (Join-Path $stage "config.ini") -Force
-          Copy-Item "README.txt" (Join-Path $stage "README.txt") -Force
-          $hash = (Get-FileHash (Join-Path $stage "AimTrainer.exe") -Algorithm SHA256).Hash.ToLower()
-          "$hash  AimTrainer.exe" | Out-File -Encoding ascii (Join-Path $stage "AimTrainer.exe.sha256")
-          Compress-Archive -Path (Join-Path $stage "*") -DestinationPath "AimTrainer.zip" -Force
-          Write-Host ("AimTrainer.exe: {0:N1} MB" -f ((Get-Item (Join-Path $stage "AimTrainer.exe")).Length / 1MB))
-          Get-Item "AimTrainer.zip" | Select-Object Name, Length | Format-Table -AutoSize
-          Write-Host "SHA256 $hash"
+          & "native/build_windows.ps1"
+          if ($LASTEXITCODE -ne 0) { throw "Native build, inference smoke test, or packaging failed" }
 
       - name: Upload Windows build artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: AimTrainer-windows-x64
+          name: AimTrainer-native-windows-x64
           path: |
-            AimTrainer.zip
             dist/AimTrainer/AimTrainer.exe
             dist/AimTrainer/AimTrainer.exe.sha256
+            dist/AimTrainer.zip
           if-no-files-found: error
           retention-days: 30
 
@@ -97,18 +106,13 @@ jobs:
           make_latest: "true"
           fail_on_unmatched_files: true
           files: |
-            AimTrainer.zip
             dist/AimTrainer/AimTrainer.exe
             dist/AimTrainer/AimTrainer.exe.sha256
+            dist/AimTrainer.zip
           body: |
             ## Download
-            Download **AimTrainer.exe** for the standalone app, or **AimTrainer.zip**
-            for the executable, default configuration and README together.
-            If you download only the EXE, it creates its default `config.ini` beside itself on first launch.
+            **AimTrainer.zip** includes the native C++20 Windows application, CPU ONNX Runtime, the exported screen-detection model, default settings, startup assets and usage notes.
 
-            This is a C++20 standalone practice app. It presents local moving
-            targets for normal mouse-click practice. It does not capture other apps,
-            install global input hooks, inject mouse movement, or interact with games.
+            Start detection manually. Cursor movement is visible and only runs while the configured activation key is held; releasing it, pressing the pause key, or choosing Stop interrupts assistance. There is no automatic shooting, hardware-specific input or anti-cheat bypass. Use the feature only in environments where it is authorized.
 
-            The ZIP includes the executable, default configuration, and SHA-256
-            checksum. Settings, profiles and diagnostics are stored beside the EXE.
+            Verify the executable with the included SHA-256 file.

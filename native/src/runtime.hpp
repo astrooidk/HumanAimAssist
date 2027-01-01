@@ -1,0 +1,225 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <memory>
+#include <optional>
+#include <span>
+#include <string>
+#include <vector>
+
+namespace aimtrainer {
+
+struct DetectionSettings {
+    std::string model_name{"sunxds_0.8.0.onnx"};
+    int confidence_percent{20};
+    int region_width{320};
+    int region_height{320};
+    int region_offset_x{0};
+    int region_offset_y{0};
+    int capture_fps{60};
+    int render_fps{60};
+    int aim_radius{180};
+    int activation_key{0x02};
+    int pause_key{0x72};
+    int exit_key{0x71};
+    double sensitivity{0.35};
+    double smoothing{0.85};
+    double prediction_seconds{0.05};
+    double body_point_offset{0.10};
+    bool lock_target{true};
+    bool include_training_targets{false};
+    bool prefer_head_point{true};
+    bool show_overlay{true};
+    bool show_capture_border{false};
+    bool show_boxes{true};
+    bool show_labels{true};
+    bool show_confidence{true};
+    bool show_target_line{true};
+    bool show_prediction_line{false};
+    bool show_aim_radius{true};
+    bool show_crosshair{true};
+    int crosshair_size{15};
+    int crosshair_width{2};
+    double crosshair_period{4.0};
+    std::string crosshair_color{"#45c3ff"};
+};
+
+struct Frame {
+    int width{};
+    int height{};
+    std::vector<std::uint8_t> bgr;
+
+    [[nodiscard]] bool valid() const noexcept;
+};
+
+struct PointF {
+    float x{};
+    float y{};
+};
+
+struct Detection {
+    float left{};
+    float top{};
+    float right{};
+    float bottom{};
+    float confidence{};
+    int class_id{};
+    std::int64_t track_id{-1};
+    float velocity_x{};
+    float velocity_y{};
+
+    [[nodiscard]] float width() const noexcept { return right - left; }
+    [[nodiscard]] float height() const noexcept { return bottom - top; }
+    [[nodiscard]] PointF center() const noexcept;
+};
+
+struct LetterboxTransform {
+    int source_width{};
+    int source_height{};
+    int input_width{};
+    int input_height{};
+    float scale{};
+    float pad_x{};
+    float pad_y{};
+};
+
+struct PreparedInput {
+    std::vector<float> nchw;
+    LetterboxTransform transform;
+};
+
+struct TargetSelection {
+    std::size_t detection_index{};
+    PointF aim_point;
+    PointF predicted_point;
+};
+
+struct RuntimeStatus {
+    bool running{};
+    bool model_ready{};
+    bool paused{};
+    bool activation_held{};
+    bool aiming{};
+    int detection_count{};
+    std::uint64_t inference_frames{};
+    double capture_fps{};
+    double inference_fps{};
+    double inference_ms{};
+    std::string model_name;
+    std::string reason{"Stopped"};
+    std::string error;
+    int overlay_x{};
+    int overlay_y{};
+    std::vector<Detection> detections;
+    std::optional<TargetSelection> selected_target;
+};
+
+struct AimState {
+    float delta_x{};
+    float delta_y{};
+};
+
+[[nodiscard]] DetectionSettings normalize_settings(DetectionSettings settings) noexcept;
+[[nodiscard]] PreparedInput preprocess_frame(const Frame& frame, int input_width, int input_height);
+[[nodiscard]] std::vector<Detection> decode_yolo_output(
+    std::span<const float> values,
+    std::span<const std::int64_t> shape,
+    const LetterboxTransform& transform,
+    float confidence_threshold,
+    float iou_threshold = 0.50F,
+    std::size_t max_detections = 100,
+    int class_count = -1);
+
+class DetectionTracker {
+public:
+    [[nodiscard]] std::vector<Detection> update(std::vector<Detection> detections);
+    void reset() noexcept;
+
+private:
+    struct Track {
+        std::int64_t id{};
+        int class_id{};
+        Detection detection;
+        double timestamp{};
+    };
+
+    std::vector<Track> tracks_;
+    std::int64_t next_id_{1};
+};
+
+[[nodiscard]] std::optional<TargetSelection> select_target(
+    const std::vector<Detection>& detections,
+    int frame_width,
+    int frame_height,
+    const DetectionSettings& settings,
+    std::optional<std::int64_t> locked_track_id = std::nullopt);
+
+[[nodiscard]] PointF cursor_delta(
+    const std::optional<TargetSelection>& target,
+    int frame_width,
+    int frame_height,
+    const DetectionSettings& settings,
+    bool activation_held,
+    bool paused,
+    AimState& state) noexcept;
+
+[[nodiscard]] DetectionSettings load_detection_settings(
+    const std::filesystem::path& path,
+    bool* loaded = nullptr);
+[[nodiscard]] bool save_detection_settings_atomic(
+    const std::filesystem::path& path,
+    const DetectionSettings& settings,
+    std::string* error = nullptr);
+
+[[nodiscard]] std::string sanitize_profile_name(const std::string& name);
+[[nodiscard]] std::vector<std::string> list_detection_profiles(const std::filesystem::path& directory);
+[[nodiscard]] bool save_detection_profile(
+    const std::filesystem::path& directory,
+    const std::string& name,
+    const DetectionSettings& settings,
+    std::string* error = nullptr);
+[[nodiscard]] std::optional<DetectionSettings> load_detection_profile(
+    const std::filesystem::path& directory,
+    const std::string& name,
+    std::string* error = nullptr);
+[[nodiscard]] bool rename_detection_profile(
+    const std::filesystem::path& directory,
+    const std::string& old_name,
+    const std::string& new_name,
+    std::string* error = nullptr);
+[[nodiscard]] bool delete_detection_profile(
+    const std::filesystem::path& directory,
+    const std::string& name,
+    std::string* error = nullptr);
+
+[[nodiscard]] bool run_model_inference_smoke_test(
+    const std::filesystem::path& model_path,
+    std::string* error = nullptr) noexcept;
+
+class DetectionRuntime {
+public:
+    DetectionRuntime();
+    ~DetectionRuntime();
+
+    DetectionRuntime(const DetectionRuntime&) = delete;
+    DetectionRuntime& operator=(const DetectionRuntime&) = delete;
+    DetectionRuntime(DetectionRuntime&&) = delete;
+    DetectionRuntime& operator=(DetectionRuntime&&) = delete;
+
+    [[nodiscard]] bool start(
+        const std::filesystem::path& model_path,
+        DetectionSettings settings,
+        std::string* error = nullptr);
+    void stop() noexcept;
+    void update_settings(DetectionSettings settings);
+    void set_paused(bool paused) noexcept;
+    [[nodiscard]] RuntimeStatus status() const;
+
+private:
+    class Impl;
+    std::unique_ptr<Impl> impl_;
+};
+
+}  // namespace aimtrainer

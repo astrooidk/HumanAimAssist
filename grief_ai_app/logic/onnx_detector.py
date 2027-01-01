@@ -115,37 +115,55 @@ class ONNXDetector:
         return tensor, scale, pad_x, pad_y
 
     def _postprocess(self, output, original_shape, scale, pad_x, pad_y, conf, iou, max_det):
-        predictions = np.asarray(output)
+        if not np.isfinite(conf) or not 0.0 <= conf <= 1.0:
+            raise ValueError("Confidence threshold must be between 0 and 1.")
+        if not np.isfinite(iou) or not 0.0 <= iou <= 1.0:
+            raise ValueError("IoU threshold must be between 0 and 1.")
+        if max_det <= 0:
+            raise ValueError("max_det must be greater than zero.")
+        if not np.isfinite(scale) or scale <= 0:
+            raise ValueError("Letterbox scale must be finite and greater than zero.")
+
+        predictions = np.asarray(output, dtype=np.float32)
         if predictions.ndim == 3:
             predictions = predictions[0]
         if predictions.ndim != 2:
             raise ValueError(f"Expected a 2D YOLO output after batch removal, got {predictions.shape!r}.")
+        if predictions.size == 0:
+            return DetectionBoxes([], [], [])
 
-        # Ultralytics exports YOLOv8 as [features, predictions].
-        if predictions.shape[0] <= 512 and predictions.shape[0] < predictions.shape[1]:
+        # Exported YOLOv8 models are usually [features, predictions], while
+        # end-to-end exports can return [detections, 6]. Do not transpose a
+        # small [N, 6] result just because N is less than six.
+        end_to_end_output = predictions.shape[1] == 6 and predictions.shape[0] <= 300
+        if not end_to_end_output and predictions.shape[0] <= 512 and predictions.shape[0] < predictions.shape[1]:
             predictions = predictions.T
+            end_to_end_output = predictions.shape[1] == 6 and predictions.shape[0] <= 300
 
-        if predictions.shape[0] <= 300 and predictions.shape[1] == 6:
-            xyxy = predictions[:, :4].astype(np.float32, copy=True)
-            scores = predictions[:, 4].astype(np.float32, copy=False)
-            classes = predictions[:, 5].astype(np.int64, copy=False)
-            selected = scores >= conf
-            xyxy, scores, classes = xyxy[selected], scores[selected], classes[selected]
+        if end_to_end_output:
+            xyxy = predictions[:, :4].copy()
+            scores = predictions[:, 4].copy()
+            raw_classes = predictions[:, 5]
+            valid_classes = np.isfinite(raw_classes) & (raw_classes >= 0)
+            valid_classes &= np.equal(raw_classes, np.floor(np.where(np.isfinite(raw_classes), raw_classes, 0)))
+            if self.class_count is not None:
+                valid_classes &= raw_classes < self.class_count
+            classes = np.where(valid_classes, raw_classes, -1).astype(np.int64)
         else:
             feature_count = predictions.shape[1]
             has_objectness = self.class_count is not None and feature_count == self.class_count + 5
             class_offset = 5 if has_objectness else 4
             if feature_count <= class_offset:
                 raise ValueError(f"Unexpected YOLO output shape {predictions.shape!r}.")
+            if self.class_count is not None and feature_count not in (self.class_count + 4, self.class_count + 5):
+                raise ValueError(f"YOLO output has {feature_count} features, but model metadata describes {self.class_count} classes.")
 
-            raw_boxes = predictions[:, :4].astype(np.float32, copy=False)
-            class_scores = predictions[:, class_offset:].astype(np.float32, copy=False)
+            raw_boxes = predictions[:, :4]
+            class_scores = predictions[:, class_offset:]
             if has_objectness:
                 class_scores = class_scores * predictions[:, 4:5]
             classes = np.argmax(class_scores, axis=1).astype(np.int64)
             scores = class_scores[np.arange(len(class_scores)), classes]
-            selected = scores >= conf
-            raw_boxes, scores, classes = raw_boxes[selected], scores[selected], classes[selected]
             xyxy = np.empty_like(raw_boxes)
             xyxy[:, 0] = raw_boxes[:, 0] - raw_boxes[:, 2] / 2
             xyxy[:, 1] = raw_boxes[:, 1] - raw_boxes[:, 3] / 2
@@ -156,6 +174,22 @@ class ONNXDetector:
                 xyxy[:, [0, 2]] *= self.input_width
                 xyxy[:, [1, 3]] *= self.input_height
 
+        valid = np.all(np.isfinite(xyxy), axis=1)
+        valid &= np.isfinite(scores) & (scores >= conf) & (scores <= 1.0)
+        valid &= classes >= 0
+        if self.class_count is not None:
+            valid &= classes < self.class_count
+        xyxy, scores, classes = xyxy[valid], scores[valid], classes[valid]
+        if len(scores) == 0:
+            return DetectionBoxes([], [], [])
+
+        original_height, original_width = original_shape
+        xyxy[:, [0, 2]] = (xyxy[:, [0, 2]] - pad_x) / scale
+        xyxy[:, [1, 3]] = (xyxy[:, [1, 3]] - pad_y) / scale
+        xyxy[:, [0, 2]] = np.clip(xyxy[:, [0, 2]], 0, original_width)
+        xyxy[:, [1, 3]] = np.clip(xyxy[:, [1, 3]], 0, original_height)
+        valid = (xyxy[:, 2] > xyxy[:, 0]) & (xyxy[:, 3] > xyxy[:, 1])
+        xyxy, scores, classes = xyxy[valid], scores[valid], classes[valid]
         if len(scores) == 0:
             return DetectionBoxes([], [], [])
 
@@ -180,13 +214,4 @@ class ONNXDetector:
 
         kept = np.asarray(kept, dtype=np.int64)
         kept = kept[np.argsort(scores[kept])[::-1][:max_det]]
-        xyxy = xyxy[kept].copy()
-        scores = scores[kept]
-        classes = classes[kept]
-
-        original_height, original_width = original_shape
-        xyxy[:, [0, 2]] = (xyxy[:, [0, 2]] - pad_x) / scale
-        xyxy[:, [1, 3]] = (xyxy[:, [1, 3]] - pad_y) / scale
-        xyxy[:, [0, 2]] = np.clip(xyxy[:, [0, 2]], 0, original_width)
-        xyxy[:, [1, 3]] = np.clip(xyxy[:, [1, 3]], 0, original_height)
-        return DetectionBoxes(xyxy, scores, classes)
+        return DetectionBoxes(xyxy[kept], scores[kept], classes[kept])

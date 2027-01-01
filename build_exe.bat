@@ -2,55 +2,47 @@
 setlocal
 cd /d "%~dp0"
 
+where python >nul 2>&1
+if errorlevel 1 (
+  echo [ERROR] Python 3.11 or newer is required only to export the supplied .pt model to ONNX.
+  echo         Install Python 3.11 or newer and enable Python on PATH.
+  pause
+  exit /b 1
+)
 where cmake >nul 2>&1
 if errorlevel 1 (
-  echo [ERROR] CMake 3.21 or newer was not found on PATH.
-  echo         Install CMake and Visual Studio 2022 C++ build tools.
+  echo [ERROR] CMake was not found. Install Visual Studio 2022 with the C++ desktop workload and CMake.
   pause
   exit /b 1
 )
 
-if not exist native\CMakeLists.txt (
-  echo [ERROR] native\CMakeLists.txt is missing.
-  pause
-  exit /b 1
+if not exist .venv-build\Scripts\python.exe (
+  python -m venv .venv-build || goto :fail
 )
+set "PY=.venv-build\Scripts\python.exe"
+set "PATH=%CD%\.venv-build\Scripts;%PATH%"
 
-echo Configuring the C++20 app...
-cmake -S native -B build-native -A x64 || goto :fail
-
-echo.
-echo Building AimTrainer.exe...
-cmake --build build-native --config Release --parallel || goto :fail
-
-echo.
-echo Running C++ core tests...
-ctest --test-dir build-native -C Release --output-on-failure || goto :fail
-
-set "APP_EXE="
-for /r build-native %%F in (AimTrainer.exe) do if not defined APP_EXE set "APP_EXE=%%F"
-if not defined APP_EXE (
-  echo [ERROR] The build completed but AimTrainer.exe was not found.
+"%PY%" -c "import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)"
+if errorlevel 1 (
+  echo [ERROR] Python 3.11 or newer is required.
   goto :fail
 )
+"%PY%" -m pip install --upgrade pip || goto :fail
+"%PY%" -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu || goto :fail
+"%PY%" -m pip install -r native\export-requirements.txt || goto :fail
 
-if exist dist\AimTrainer rmdir /s /q dist\AimTrainer
-mkdir dist\AimTrainer || goto :fail
-copy /y "%APP_EXE%" dist\AimTrainer\AimTrainer.exe >nul || goto :fail
-copy /y native\config.ini dist\AimTrainer\config.ini >nul || goto :fail
-copy /y README.txt dist\AimTrainer\README.txt >nul || goto :fail
-
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $exe='dist\AimTrainer\AimTrainer.exe'; $hash=(Get-FileHash $exe -Algorithm SHA256).Hash.ToLower(); ($hash + '  AimTrainer.exe') | Out-File -Encoding ascii 'dist\AimTrainer\AimTrainer.exe.sha256'; if (Test-Path 'dist\AimTrainer.zip') { Remove-Item 'dist\AimTrainer.zip' -Force }; Compress-Archive -Path 'dist\AimTrainer\*' -DestinationPath 'dist\AimTrainer.zip' -Force" || goto :fail
+powershell -NoProfile -ExecutionPolicy Bypass -File native\build_windows.ps1 || goto :fail
 
 echo.
-echo Build, tests and packaging succeeded.
+echo Native C++20 Aim Trainer, regression tests, inference smoke test, and ZIP build succeeded.
 echo EXE: dist\AimTrainer\AimTrainer.exe
 echo ZIP: dist\AimTrainer.zip
+echo Python is used only to export .pt model weights to ONNX.
 pause
 exit /b 0
 
 :fail
 echo.
-echo [ERROR] Build or test failed. See the output above.
+echo [ERROR] Native build, tests, inference smoke test, or packaging failed. See the output above.
 pause
 exit /b 1

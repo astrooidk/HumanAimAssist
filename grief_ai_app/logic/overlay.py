@@ -115,7 +115,8 @@ class Overlay:
             def animate():
                 spinning = getattr(cfg, "star_speed", STAR_PERIOD) > 0
                 draw_star(self.canvas, width / 2, height / 2, time.monotonic() if spinning else 0.0)
-                self.root.after(16 if spinning else 120, animate)
+                render_fps = min(240, max(1, int(getattr(cfg, "overlay_fps", 60))))
+                self.root.after(max(1, round(1000 / render_fps)), animate)
 
             animate()
             self.process_queue()

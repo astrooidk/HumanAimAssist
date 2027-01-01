@@ -23,6 +23,8 @@ class Config:
             "Detection window": {
                 "detection_window_width": "320",
                 "detection_window_height": "320",
+                "detection_window_x_offset": "0",
+                "detection_window_y_offset": "0",
                 "circle_capture": "true",
             },
             "Capture Methods": {
@@ -95,6 +97,7 @@ class Config:
                 "star_color": "#338aff",
                 "star_width": "2",
                 "star_speed": "4.0",
+                "overlay_fps": "60",
             },
             "Debug window": {
                 "show_window": "false",
@@ -228,6 +231,8 @@ class Config:
         s = "Detection window"
         self.detection_window_width = self._ensure_and_get(s, "detection_window_width", 320, int)
         self.detection_window_height = self._ensure_and_get(s, "detection_window_height", 320, int)
+        self.detection_window_x_offset = self._ensure_and_get(s, "detection_window_x_offset", 0, int)
+        self.detection_window_y_offset = self._ensure_and_get(s, "detection_window_y_offset", 0, int)
         self.circle_capture = self._ensure_and_get(s, "circle_capture", True, lambda v: self._to_bool(v))
 
         # Capture Methods
@@ -312,6 +317,7 @@ class Config:
         self.star_color = self._ensure_and_get(s, "star_color", "#338aff", str)
         self.star_width = self._ensure_and_get(s, "star_width", 2, int)
         self.star_speed = self._ensure_and_get(s, "star_speed", 4.0, float)
+        self.overlay_fps = self._ensure_and_get(s, "overlay_fps", 60, int)
 
         # Debug window
         s = "Debug window"
