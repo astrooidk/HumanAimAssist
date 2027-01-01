@@ -680,7 +680,7 @@ PointF cursor_delta(const std::optional<TargetSelection>& target,
     const float deg_per_pixel = static_cast<float>(settings.fov_degrees) / static_cast<float>(frame_width);
     const float counts_per_degree = static_cast<float>(settings.mouse_dpi) *
                                     static_cast<float>(settings.game_sensitivity) / 360.0F;
-    const float response = static_cast<float>(settings.sensitivity) * 0.35F;
+    const float response = static_cast<float>(settings.sensitivity) * 0.8F;
     const float error_x = (target->predicted_point.x - static_cast<float>(frame_width) * 0.5F) * deg_per_pixel;
     const float error_y = (target->predicted_point.y - static_cast<float>(frame_height) * 0.5F) * deg_per_pixel;
     const float desired_x = error_x * response * counts_per_degree;
