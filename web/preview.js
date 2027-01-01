@@ -1,4 +1,4 @@
-/* Jewware UI preview — a browser recreation of the redesigned native interface.
+/* Grief UI preview — a browser recreation of the smoky glass overlay interface.
    All data is local to this page: the preview demonstrates the layout, the
    component states and the motion of the desktop app. */
 (function () {
@@ -7,7 +7,7 @@
   var $ = function (sel, root) { return (root || document).querySelector(sel); };
   var $$ = function (sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); };
   var icon = function (name, size) {
-    return '<svg class="ic" width="' + (size || 18) + '" height="' + (size || 18) + '" aria-hidden="true"><use href="#i-' + name + '"/></svg>';
+    return '<svg class="ic" width="' + (size || 16) + '" height="' + (size || 16) + '" aria-hidden="true"><use href="#i-' + name + '"/></svg>';
   };
   var esc = function (value) {
     return String(value).replace(/[&<>"']/g, function (c) {
@@ -18,9 +18,9 @@
   // ------------------------------------------------------------------ data
 
   var PAGES = [
-    { id: 'assist', icon: 'target', label: 'Assist', title: 'Assist', desc: 'Live status for model-backed screen detection and hold-gated cursor assistance.' },
-    { id: 'assist-settings', icon: 'sliders', label: 'Assist settings', title: 'Assist settings', desc: 'Capture region, target selection, cursor response and overlay.' },
-    { id: 'assist-profiles', icon: 'layers', label: 'Assist profiles', title: 'Assist profiles', desc: 'Named presets for capture, targeting and overlay settings.' },
+    { id: 'assist', icon: 'target', label: 'Aimbot', title: 'Aimbot', desc: 'Live status for model-backed screen detection and hold-gated cursor assistance.' },
+    { id: 'assist-settings', icon: 'sliders', label: 'Settings', title: 'Settings', desc: 'Capture region, target selection, cursor response and overlay.' },
+    { id: 'assist-profiles', icon: 'layers', label: 'Profiles', title: 'Profiles', desc: 'Named presets for capture, targeting and overlay settings.' },
     { id: 'diagnostics', icon: 'info', label: 'Diagnostics', title: 'Diagnostics', desc: 'Check settings, profiles, scoring and CPU inference.' }
   ];
 
@@ -42,30 +42,31 @@
     show_aim_radius: true, show_crosshair: true,
     crosshair_size: 15, crosshair_width: 2, crosshair_period: 4, crosshair_colour: 0
   };
-  var PRAC_DEFAULTS = {
-    target_radius: 22, target_speed: 150, target_count: 3, duration_seconds: 60,
-    aim_radius: 180, fps_cap: 120, crosshair_size: 14, crosshair_width: 2, crosshair_spin: 4,
-    crosshair_colour: 0, show_crosshair: true, show_aim_radius: true, show_labels: true, show_trails: false
-  };
+
   var DIAG_LINES = [
-    'Jewware diagnostics', 'Build: C++20 native preview', 'External game capture: not used', 'Global mouse input / injection: not used', '',
+    'Grief diagnostics', 'Build: C++20 native preview', 'External game capture: not used', 'Global mouse input / injection: not used', '',
     'PASS  Settings file found', 'PASS  Settings loaded and range-checked', 'PASS  Profile folder can be written',
     'PASS  Local target generation', 'PASS  Target selection and click-scoring pipeline', '', 'Model-backed detection',
     'PASS  ONNX model file found', 'PASS  CPU ONNX inference completed', '', 'All available local diagnostics passed.'
   ];
 
+  var BACKGROUND_CANDIDATES = [
+    'web/background.gif', 'web/background.webp', 'web/background.jpg', 'web/background.jpeg', 'web/background.png',
+    'background.gif', 'background.webp', 'background.jpg', 'background.jpeg', 'background.png'
+  ];
+
   var state = {
     page: 'assist',
     search: '',
+    closed: false,
     det: Object.assign({}, DET_DEFAULTS),
-    prac: Object.assign({}, PRAC_DEFAULTS),
-    dirty: { assist: false, practice: false },
+    dirty: { assist: false },
     assist: { phase: 'stopped', fps: 0, inf: 0, ms: 0, det: 0, held: false, aiming: false, moves: 0, backend: '', calibrating: false, calProgress: 0, calResult: 0, calMessage: '' },
-    session: { active: false, elapsed: 0, hits: 0, misses: 0, streak: 0, best: 0, targets: [], cursor: { x: 180, y: 140 } },
-    profiles: { assist: ['Default', 'Long range'], practice: ['Warm-up', 'Precision'] },
-    selected: { assist: 'Default', practice: 'Warm-up' },
-    names: { assist: 'Default', practice: 'Warm-up' },
-    games: { assist: {}, practice: {} },
+    lastPrediction: 120,
+    profiles: ['Default', 'Long range'],
+    selected: 'Default',
+    names: { assist: 'Default' },
+    games: {},
     gameInput: '',
     activity: [],
     unread: 0,
@@ -90,17 +91,17 @@
     }
     obj[keys[keys.length - 1]] = value;
   }
-  function kindOf(path) { return path.indexOf('det.') === 0 ? 'assist' : 'practice'; }
+  function kindOf() { return 'assist'; }
   function toneHex(tone) {
-    return tone === 1 ? '#5FD3A2' : tone === 2 ? '#E9B45F' : tone === 3 ? '#F07184' : '#8F7BFF';
+    return tone === 1 ? '#6be3ae' : tone === 2 ? '#f5c168' : tone === 3 ? '#ff7a90' : '#b44bff';
   }
   function statusInfo() {
-    var phase = state.assist.phase;
-    if (phase === 'running' && state.assist.calibrating) return { text: 'Calibrating', color: '#8F7BFF', headline: 'Calibrating aim gain', detail: state.assist.calMessage || 'Hold the activation key on a visible target.', pulse: false };
-    if (phase === 'loading') return { text: 'Loading model', color: '#E9B45F', headline: 'Loading the model', detail: 'Preparing the ONNX session and the capture region.', pulse: false };
-    if (phase === 'running') return { text: 'Running', color: '#5FD3A2', headline: 'Detection is running', detail: 'Hold the activation key to move the cursor. Releasing it or pressing the pause key interrupts immediately.', pulse: true };
-    if (phase === 'paused') return { text: 'Paused', color: '#E9B45F', headline: 'Assistance is paused', detail: 'Detection is paused. Resume or stop to continue.', pulse: false };
-    return { text: 'Stopped', color: '#7C8499', headline: 'Detection is stopped', detail: 'Nothing is captured and no cursor movement is possible until you start assistance.', pulse: false };
+    var a = state.assist;
+    if (a.phase === 'running' && a.calibrating) return { text: 'Calibrating', color: '#b44bff', tone: 0, pulse: false };
+    if (a.phase === 'loading') return { text: 'Loading model', color: '#f5c168', tone: 2, pulse: false };
+    if (a.phase === 'running') return { text: 'Running', color: '#6be3ae', tone: 1, pulse: true };
+    if (a.phase === 'paused') return { text: 'Paused', color: '#f5c168', tone: 2, pulse: false };
+    return { text: 'Stopped', color: '#8e8e9c', tone: 0, pulse: false };
   }
   function relTime(at) {
     var s = Math.max(0, (Date.now() - at) / 1000);
@@ -110,56 +111,79 @@
     return Math.floor(s / 3600) + 'h ago';
   }
 
+  var TRANSFORMS = {
+    aimHeight: {
+      read: function (raw) { return Math.min(1, Math.max(0, 1 - Number(raw) / 100)); },
+      write: function (v) { return (1 - v) * 100; }
+    }
+  };
+
+  var COMBO = {
+    'det.activation_key': { items: KEYS, suffix: ' - hold' },
+    'det.pause_key': { items: KEYS, suffix: ' - pause' },
+    'det.mouse_backend': { items: ['Auto (Teensy first)', 'Windows mouse_event', 'Windows SendInput'] },
+    'det.crosshair_colour': { items: COLOUR_NAMES }
+  };
+
+  // ------------------------------------------------------------------ backdrop
+
+  function loadBackdrop() {
+    var el = $('#backdrop');
+    if (!el) return;
+    var index = 0;
+    function next() {
+      if (index >= BACKGROUND_CANDIDATES.length) return;
+      var src = BACKGROUND_CANDIDATES[index++];
+      var img = new Image();
+      img.onload = function () {
+        el.style.backgroundImage = 'linear-gradient(180deg, rgba(6, 6, 9, .28), rgba(6, 6, 9, .46)), url("' + src + '")';
+        el.classList.add('has-image');
+      };
+      img.onerror = next;
+      img.src = src;
+    }
+    next();
+  }
+
   // ------------------------------------------------------------------ notifications
 
   function refreshStatus() {
     var info = statusInfo();
     var a = state.assist;
-    var meta = PAGES.filter(function (p) { return p.id === state.page; })[0];
 
-    var barDot = $('#barDot');
-    if (barDot) {
-      barDot.style.setProperty('--dot', info.color);
-      barDot.classList.toggle('pulsing', info.pulse);
+    var dot = $('#statusDot');
+    if (dot) {
+      dot.style.setProperty('--dot', info.color);
+      dot.classList.toggle('pulsing', info.pulse);
     }
-    var barStatus = $('#barStatus');
-    if (barStatus) barStatus.style.setProperty('--tone', info.color);
-    var barState = $('#barState');
-    if (barState) barState.textContent = info.text;
-    var barContext = $('#barContext');
-    if (barContext) barContext.textContent = meta ? meta.title : '';
-
-    var deckDot = $('#deckDot');
-    if (deckDot) {
-      deckDot.style.setProperty('--dot', info.color);
-      deckDot.classList.toggle('pulsing', info.pulse);
-    }
-    var deckState = $('#deckState');
-    if (deckState) deckState.textContent = info.text;
-    var deckLine = $('#deckLine');
-    if (deckLine) {
-      deckLine.textContent = state.statusLine.text;
-      deckLine.classList.toggle('error', state.statusLine.tone === 3);
+    var statusText = $('#statusText');
+    if (statusText) statusText.textContent = info.text;
+    var statusLine = $('#statusLine');
+    if (statusLine) {
+      statusLine.title = state.statusLine.text;
+      statusLine.classList.toggle('error', state.statusLine.tone === 3);
     }
 
-    var startBtn = $('#deckStart');
-    if (startBtn) startBtn.disabled = a.phase !== 'stopped';
-    var pauseBtn = $('#deckPause');
-    if (pauseBtn) {
-      pauseBtn.disabled = a.phase !== 'running' && a.phase !== 'paused';
+    $$('[data-action="assist-pause"]').forEach(function (btn) {
+      btn.disabled = a.phase !== 'running' && a.phase !== 'paused';
       var paused = a.phase === 'paused';
-      var label = pauseBtn.querySelector('span');
+      var label = btn.querySelector('span');
       if (label) label.textContent = paused ? 'Resume' : 'Pause';
-      var use = pauseBtn.querySelector('use');
+      var use = btn.querySelector('use');
       if (use) use.setAttribute('href', paused ? '#i-play' : '#i-pause');
-    }
-    var stopBtn = $('#deckStop');
-    if (stopBtn) stopBtn.disabled = a.phase === 'stopped';
+    });
+    $$('[data-action="assist-stop"]').forEach(function (btn) { btn.disabled = a.phase === 'stopped'; });
+    $$('[data-toggle="assist_enabled"]').forEach(function (row) {
+      var box = $('.check', row);
+      if (box) box.setAttribute('aria-checked', String(a.phase !== 'stopped'));
+      row.classList.toggle('disabled', a.phase === 'loading');
+    });
 
-    $$('.tab').forEach(function (tab) {
+    $$('.cat').forEach(function (tab) {
       if (tab.dataset.nav === state.page) tab.setAttribute('aria-current', 'page');
       else tab.removeAttribute('aria-current');
     });
+
     var bellDot = $('#bellDot');
     if (bellDot) bellDot.hidden = state.unread <= 0 || state.notificationsOpen;
     var bellBtn = $('#bellBtn');
@@ -171,8 +195,8 @@
     var node = document.createElement('div');
     node.className = 'toast';
     node.style.setProperty('--tone', toneHex(tone));
-    var name = tone === 1 ? 'check' : tone === 2 ? 'bolt' : tone === 3 ? 'close' : 'spark';
-    node.innerHTML = icon(name, 16) + '<span>' + esc(text) + '</span>';
+    var name = tone === 1 ? 'check' : tone === 2 ? 'timer' : tone === 3 ? 'close' : 'spark';
+    node.innerHTML = icon(name, 15) + '<span>' + esc(text) + '</span>';
     host.appendChild(node);
     while (host.children.length > 4) host.removeChild(host.firstChild);
     var life = tone === 3 ? 5200 : 3400;
@@ -190,23 +214,7 @@
     state.unread = Math.min(99, state.unread + 1);
     refreshStatus();
     toast(text, tone);
-    patchActivityLists();
-  }
-
-  function patchActivityLists() {
-    var host = $('#dashActivity');
-    if (host) host.innerHTML = activityListHtml();
     if (state.notificationsOpen) renderLayer();
-    refreshStatus();
-  }
-
-  function activityListHtml() {
-    if (!state.activity.length) {
-      return '<p class="helper-p" style="margin:8px 0 0">Detection events, saved settings and profile changes will appear here.</p>';
-    }
-    return state.activity.slice(0, 6).map(function (entry) {
-      return '<div class="act-row" style="--tone:' + toneHex(entry.tone) + '"><i></i><span>' + esc(entry.text) + '</span><time>' + relTime(entry.at) + '</time></div>';
-    }).join('');
   }
 
   function renderLayer() {
@@ -214,20 +222,20 @@
     var html = '';
     if (state.notificationsOpen) {
       var rows = state.activity.length
-        ? state.activity.slice(0, 6).map(function (entry) {
+        ? state.activity.slice(0, 8).map(function (entry) {
             return '<div class="panel-row" style="--tone:' + toneHex(entry.tone) + '"><i></i><div><b>' + esc(entry.text) + '</b><time>' + relTime(entry.at) + '</time></div></div>';
           }).join('')
         : '<div class="empty">' + icon('bell', 26) + '<b>Nothing has happened yet</b><span>Saved settings, profile changes and detection events appear here.</span></div>';
       html += '<div class="panel-scrim" data-action="close-panel"></div>' +
         '<div class="panel" role="dialog" aria-label="Activity"><div class="panel-head"><h3>Activity</h3>' +
-        '<button class="btn ghost small" type="button" data-action="clear-activity"' + (state.activity.length ? '' : ' disabled') + '>Clear</button></div>' +
+        '<button class="btn small" type="button" data-action="clear-activity"' + (state.activity.length ? '' : ' disabled') + '>Clear</button></div>' +
         '<div class="panel-list">' + rows + '</div></div>';
     }
     if (state.dialog) {
       var d = state.dialog;
       html += '<div class="scrim" data-action="dialog-cancel"></div>' +
         '<div class="dialog' + (d.danger ? ' danger' : '') + '" role="alertdialog" aria-modal="true">' +
-        '<div class="dialog-head"><div class="dialog-icon">' + icon(d.danger ? 'trash' : 'refresh', 18) + '</div><h2>' + esc(d.title) + '</h2></div>' +
+        '<div class="dialog-head"><div class="dialog-icon">' + icon(d.danger ? 'trash' : 'refresh', 17) + '</div><h2>' + esc(d.title) + '</h2></div>' +
         '<p>' + esc(d.message) + '</p>' +
         '<div class="dialog-actions"><button class="btn" type="button" data-action="dialog-cancel">Cancel</button>' +
         '<button class="btn ' + (d.danger ? 'danger' : 'primary') + '" type="button" data-action="dialog-accept">' + esc(d.confirmLabel) + '</button></div></div>';
@@ -256,13 +264,12 @@
 
   // ------------------------------------------------------------------ popups / combos
 
-  var COMBO = {
-    'det.activation_key': { items: KEYS },
-    'det.pause_key': { items: KEYS },
-    'det.mouse_backend': { items: ['Auto (Teensy first)', 'Windows mouse_event', 'Windows SendInput'] },
-    'det.crosshair_colour': { items: COLOUR_NAMES },
-    'prac.crosshair_colour': { items: COLOUR_NAMES }
-  };
+  function comboText(path) {
+    var cfg = COMBO[path];
+    var idx = Number(getPath(path));
+    var label = cfg.items[idx] || cfg.items[0];
+    return cfg.suffix ? label + cfg.suffix : label;
+  }
 
   function closePopup() {
     if (!state.popup) return;
@@ -272,17 +279,15 @@
   }
 
   function updateComboButton(btn, path) {
-    var cfg = COMBO[path];
-    var idx = Number(getPath(path));
     var span = btn.querySelector('span');
-    if (span) span.textContent = cfg.items[idx] || cfg.items[0];
+    if (span) span.textContent = comboText(path);
   }
 
   function patchSwatches() {
     $$('[data-swatch]').forEach(function (sw) {
       var path = sw.dataset.swatch;
       var idx = Number(getPath(path));
-      sw.style.background = idx < COLOURS.length ? COLOURS[idx][0] : 'conic-gradient(#8f7bff, #5fd3a2, #e9b45f, #f07184, #8f7bff)';
+      sw.style.background = idx < COLOURS.length ? COLOURS[idx][0] : 'conic-gradient(#b44bff, #6be3ae, #f5c168, #ff7a90, #b44bff)';
     });
   }
 
@@ -351,133 +356,85 @@
   }
 
   function sliderHtml(s) {
-    var value = Number(getPath(s.bind));
+    var raw = Number(getPath(s.bind));
+    var value = s.transform ? TRANSFORMS[s.transform].read(raw) : raw;
     var f = (value - s.min) / Math.max(1e-9, s.max - s.min);
-    return '<div class="srow">' +
-      '<div class="srow-head"><span class="lbl">' + esc(s.label) + '</span><span class="val" data-val="' + s.bind + '">' + esc(fmtVal(s, value)) + '</span></div>' +
+    return '<div class="srow" data-srow="' + s.bind + '">' +
+      '<div class="srow-top"><span class="lbl">' + esc(s.label) + '</span><span class="valbox" data-val="' + s.bind + '">' + esc(fmtVal(s, value)) + '</span></div>' +
       '<div class="slider" role="slider" tabindex="0" aria-label="' + esc(s.label) + '" aria-valuemin="' + s.min + '" aria-valuemax="' + s.max + '" aria-valuenow="' + value + '"' +
       ' data-bind="' + s.bind + '" data-min="' + s.min + '" data-max="' + s.max + '" data-step="' + s.step + '" data-unit="' + esc(s.unit) + '" data-dec="' + s.dec + '" data-zero="' + esc(s.zero) + '"' +
-      ' style="--f:' + f.toFixed(4) + '"><div class="track"></div><div class="fill"></div><div class="thumb"></div></div></div>';
+      (s.transform ? ' data-transform="' + s.transform + '"' : '') +
+      ' style="--f:' + Math.min(1, Math.max(0, f)).toFixed(4) + '"><div class="track"></div><div class="fill"></div><div class="thumb"></div></div></div>';
   }
 
-  function toggleHtml(bind, label, checked) {
-    return '<div class="trow" data-toggle="' + bind + '"><span class="lbl">' + esc(label) + '</span>' +
-      '<button class="switch" type="button" role="switch" aria-checked="' + (checked ? 'true' : 'false') + '" aria-label="' + esc(label) + '"><span class="knob"></span></button></div>';
+  function toggleState(path) {
+    if (path === 'assist_enabled') return state.assist.phase !== 'stopped';
+    if (path === 'prediction_enabled') return Number(state.det.prediction_ms) > 0;
+    return !!getPath(path);
   }
 
-  function comboRowHtml(bind, label, items, idx) {
-    return '<div class="drow"><span class="lbl">' + esc(label) + '</span>' +
-      '<button class="combo" type="button" aria-haspopup="listbox" aria-expanded="false" data-combo="' + bind + '"><span>' + esc(items[idx] || items[0]) + '</span>' + icon('chevron-down', 14) + '</button></div>';
+  function checkRow(bind, label) {
+    var checked = toggleState(bind);
+    return '<div class="crow" data-toggle="' + bind + '" role="button" tabindex="0">' +
+      '<span class="lbl">' + esc(label) + '</span>' +
+      '<button class="check" type="button" role="checkbox" aria-checked="' + (checked ? 'true' : 'false') + '" aria-label="' + esc(label) + '" tabindex="-1">' + icon('check', 14) + '</button></div>';
   }
 
-  function colourRowHtml(bind, label, idx) {
-    var hex = idx < COLOURS.length ? COLOURS[idx][0] : '#8f7bff';
-    return '<div class="drow"><span class="lbl">' + esc(label) + '<i class="swatch" data-swatch="' + bind + '" style="background:' + hex + '"></i></span>' +
-      '<button class="combo" type="button" aria-haspopup="listbox" aria-expanded="false" data-combo="' + bind + '"><span>' + esc(COLOUR_NAMES[idx] || COLOUR_NAMES[0]) + '</span>' + icon('chevron-down', 14) + '</button></div>';
+  function pickRow(bind, label, valueText, swatch) {
+    return '<div class="row"><span class="lbl">' + esc(label) + (swatch || '') + '</span>' +
+      '<button class="pick" type="button" aria-haspopup="listbox" aria-expanded="false" data-combo="' + bind + '"><span>' + esc(valueText) + '</span>' + icon('chevron-down', 13) + '</button></div>';
   }
 
-  function sectionHead(title, detail) {
-    return '<div class="sec-head"><h3>' + esc(title) + '</h3>' + (detail ? '<span>' + esc(detail) + '</span>' : '') + '</div>';
+  function colourRow(bind, label) {
+    var idx = Number(getPath(bind));
+    var hex = idx < COLOURS.length ? COLOURS[idx][0] : '#b44bff';
+    return pickRow(bind, label, COLOUR_NAMES[idx] || COLOUR_NAMES[0], '<i class="swatch" data-swatch="' + bind + '" style="background:' + hex + '"></i>');
   }
 
-  function kv(label, value) {
-    return '<div class="kv"><span>' + esc(label) + '</span><b>' + esc(value) + '</b></div>';
+  function telemetryRow(label, id, value, cls) {
+    return '<div class="row"><span class="lbl">' + esc(label) + '</span><b class="vbox ' + (cls || 'idle') + '" id="' + id + '">' + esc(value) + '</b></div>';
   }
 
-  function pageHead(meta, actions) {
-    return '<div class="page-head"><div><h1>' + esc(meta.title) + '</h1><p>' + esc(meta.desc) + '</p></div>' +
-      (actions ? '<div class="page-actions">' + actions + '</div>' : '') + '</div>';
+  function card(iconName, title, hint, body, options) {
+    options = options || {};
+    var head = '<div class="card-head">' + icon(iconName, 16) + '<h2>' + esc(title) + '</h2>' +
+      (hint ? '<span class="hint" title="' + esc(hint) + '">(?)</span>' : '') +
+      (options.actions ? '<div class="card-actions">' + options.actions + '</div>' : '') + '</div>';
+    return '<section class="card' + (options.full ? ' full' : '') + '">' + head +
+      (body ? '<div class="card-body">' + body + '</div>' : '') + '</section>';
   }
 
-  function grid2(html) { return '<div class="grid2">' + html + '</div>'; }
-  function grid3(html) { return '<div class="grid3">' + html + '</div>'; }
-
-  function stickyFooter(kind, saveLabel) {
-    var dirty = state.dirty[kind];
-    return '<div class="sticky" data-sticky="' + kind + '">' +
-      '<span class="sticky-state' + (dirty ? ' dirty' : '') + '"><i class="dot" style="--dot:' + (dirty ? 'var(--amber)' : 'var(--mint)') + '"></i>' + (dirty ? 'Unsaved changes' : 'No unsaved changes') + '</span>' +
-      '<div class="sticky-actions"><button class="btn" type="button" data-action="defaults-' + kind + '">Restore defaults</button>' +
-      '<button class="btn primary" type="button" data-action="save-' + kind + '">' + esc(saveLabel) + '</button></div></div>';
+  function stickyFooter(saveLabel) {
+    var dirty = state.dirty.assist;
+    return '<div class="savebar" data-sticky="assist">' +
+      '<span class="save-state' + (dirty ? ' dirty' : '') + '"><i class="dot" style="--dot:' + (dirty ? 'var(--amber)' : 'var(--mint)') + '"></i>' + (dirty ? 'Unsaved changes' : 'No unsaved changes') + '</span>' +
+      '<div class="save-actions"><button class="btn" type="button" data-action="defaults-assist">Restore defaults</button>' +
+      '<button class="btn primary" type="button" data-action="save-assist">' + esc(saveLabel) + '</button></div></div>';
   }
 
-  function refreshSticky(kind) {
-    var bar = $('.sticky[data-sticky="' + kind + '"]');
+  function refreshSticky() {
+    var bar = $('.savebar[data-sticky="assist"]');
     if (!bar) return;
-    var dirty = state.dirty[kind];
-    var stateEl = $('.sticky-state', bar);
+    var dirty = state.dirty.assist;
+    var stateEl = $('.save-state', bar);
+    if (!stateEl) return;
     stateEl.classList.toggle('dirty', dirty);
-    var dot = $('.dot', stateEl);
-    if (dot) dot.style.setProperty('--dot', dirty ? 'var(--amber)' : 'var(--mint)');
     stateEl.innerHTML = '<i class="dot" style="--dot:' + (dirty ? 'var(--amber)' : 'var(--mint)') + '"></i>' + (dirty ? 'Unsaved changes' : 'No unsaved changes');
   }
-  function refreshStickyAll() { refreshSticky('assist'); refreshSticky('practice'); }
 
   // ------------------------------------------------------------------ live stats
-
-  function sessionText() {
-    var s = state.session;
-    if (s.active) {
-      var left = Math.max(0, Math.ceil(state.prac.duration_seconds - s.elapsed));
-      return { title: 'Session in progress', detail: left + ' seconds remaining. Click the targets in the practice range.' };
-    }
-    if (s.hits + s.misses > 0) {
-      return { title: 'Last session complete', detail: 'Start again when you are ready; every session counts from zero.' };
-    }
-    return { title: 'Ready when you are', detail: 'A session uses your normal mouse. Nothing runs in the background.' };
-  }
-
-  function liveStats() {
-    var s = state.session;
-    var shots = s.hits + s.misses;
-    var text = sessionText();
-    return {
-      hits: String(s.hits),
-      misses: String(s.misses),
-      accuracy: (shots > 0 ? Math.round((s.hits / shots) * 100) : 0) + '%',
-      best: String(s.best),
-      timeleft: s.active ? Math.max(0, Math.ceil(state.prac.duration_seconds - s.elapsed)) + ' s' : '\u2014',
-      sessTitle: text.title,
-      sessDetail: text.detail
-    };
-  }
-
-  function patchLive() {
-    var values = liveStats();
-    $$('[data-live]').forEach(function (el) {
-      var key = el.dataset.live;
-      if (values[key] !== undefined) el.textContent = values[key];
-    });
-    var bar = $('#sessBar');
-    if (bar) {
-      var s = state.session;
-      var shots = s.hits + s.misses;
-      var frac = s.active ? Math.min(1, s.elapsed / Math.max(1, state.prac.duration_seconds)) : (shots > 0 ? 1 : 0);
-      bar.style.width = (frac * 100).toFixed(1) + '%';
-    }
-    patchPracticeEmpty();
-  }
-
-  function patchPracticeEmpty() {
-    var empty = document.getElementById('practiceEmpty');
-    if (!empty) return;
-    var s = state.session;
-    empty.style.display = (!s.active && s.targets.length === 0) ? '' : 'none';
-  }
 
   function patchTelemetry() {
     var a = state.assist;
     var idle = a.phase === 'stopped' || a.phase === 'loading';
+    var info = statusInfo();
     var values = {
       tCap: idle ? '\u2014' : String(Math.round(a.fps)),
       tInf: idle ? '\u2014' : String(Math.round(a.inf)),
       tLat: idle ? '\u2014' : a.ms.toFixed(1),
       tDet: idle ? '\u2014' : String(a.det),
       tMoves: idle ? '\u2014' : String(a.moves),
-      tFail: idle ? '\u2014' : '0',
-      mCap: idle ? '\u2014' : String(Math.round(a.fps)),
-      mInf: idle ? '\u2014' : String(Math.round(a.inf)),
-      mLat: idle ? '\u2014' : a.ms.toFixed(1),
-      mDet: idle ? '\u2014' : String(a.det)
+      tFail: idle ? '\u2014' : '0'
     };
     Object.keys(values).forEach(function (id) {
       var el = document.getElementById(id);
@@ -489,58 +446,73 @@
     if (move) {
       move.textContent = a.aiming ? 'Tracking the target' : a.held ? 'Key held, no target' : 'Idle';
       move.classList.toggle('good', !!a.aiming);
+      move.classList.toggle('idle', !a.aiming);
     }
-    var movesEl = $('#heroMoves');
-    if (movesEl) movesEl.textContent = values.tMoves;
+    var stateBox = $('#tState');
+    if (stateBox) {
+      stateBox.textContent = info.text;
+      stateBox.classList.toggle('idle', a.phase === 'stopped');
+      stateBox.classList.toggle('good', a.phase === 'running');
+    }
     refreshStatus();
   }
 
   // ------------------------------------------------------------------ bindings
 
-  function onSettingChanged(kind) {
-    if (kind === 'assist') {
-      if (!state.dirty.assist) {
-        state.dirty.assist = true;
-        state.statusLine = { text: 'Unsaved assist settings', tone: 2 };
-      }
-    } else if (!state.dirty.practice) {
-      state.dirty.practice = true;
-      state.statusLine = { text: 'Unsaved practice settings', tone: 2 };
+  function onSettingChanged() {
+    if (!state.dirty.assist) {
+      state.dirty.assist = true;
+      state.statusLine = { text: 'Unsaved assist settings', tone: 2 };
     }
-    refreshSticky(kind);
+    refreshSticky();
     refreshStatus();
   }
 
-  function updateSliderNode(node, v) {
+  function updateSliderNode(node, value, display) {
     var min = Number(node.dataset.min);
     var max = Number(node.dataset.max);
-    var f = (v - min) / Math.max(1e-9, max - min);
+    var f = (value - min) / Math.max(1e-9, max - min);
     node.style.setProperty('--f', Math.min(1, Math.max(0, f)).toFixed(4));
-    node.setAttribute('aria-valuenow', String(v));
-    node.setAttribute('aria-valuetext', fmtVal({ unit: node.dataset.unit, dec: Number(node.dataset.dec) || 0, zero: node.dataset.zero, }, v));
+    node.setAttribute('aria-valuenow', String(value));
+    node.setAttribute('aria-valuetext', fmtVal(display, value));
+  }
+
+  function syncSlider(node, value) {
+    if (!node) return;
+    var display = { unit: node.dataset.unit || '', dec: Number(node.dataset.dec) || 0, zero: node.dataset.zero || '' };
+    updateSliderNode(node, value, display);
+    var valEl = document.querySelector('[data-val="' + node.dataset.bind + '"]');
+    if (valEl) valEl.textContent = fmtVal(display, value);
   }
 
   function bindSliders(root) {
     $$('.slider', root).forEach(function (node) {
-      var path = node.dataset.bind;
+      var bind = node.dataset.bind;
       var min = Number(node.dataset.min);
       var max = Number(node.dataset.max);
       var step = Number(node.dataset.step) || 1;
+      var transform = node.dataset.transform ? TRANSFORMS[node.dataset.transform] : null;
       var display = { unit: node.dataset.unit || '', dec: Number(node.dataset.dec) || 0, zero: node.dataset.zero || '' };
-      function apply(raw) {
-        var v = Math.min(max, Math.max(min, raw));
+      function currentDisplay() {
+        var raw = Number(getPath(bind));
+        return transform ? transform.read(raw) : raw;
+      }
+      function apply(rawValue) {
+        var v = Math.min(max, Math.max(min, rawValue));
         v = min + Math.round((v - min) / step) * step;
         v = Math.min(max, Math.max(min, Number(v.toFixed(6))));
-        setPath(path, v);
-        updateSliderNode(node, v);
-        var valEl = root.querySelector('[data-val="' + path + '"]');
+        var stored = transform ? Number(transform.write(v).toFixed(4)) : v;
+        setPath(bind, stored);
+        if (bind === 'det.prediction_ms' && v > 0) state.lastPrediction = v;
+        updateSliderNode(node, v, display);
+        var valEl = root.querySelector('[data-val="' + bind + '"]');
         if (valEl) valEl.textContent = fmtVal(display, v);
-        onSettingChanged(kindOf(path));
+        onSettingChanged();
       }
       function fromClientX(clientX) {
         var r = node.getBoundingClientRect();
-        var left = r.left + 9;
-        var right = r.right - 9;
+        var left = r.left + 7;
+        var right = r.right - 7;
         var f = Math.min(1, Math.max(0, (clientX - left) / Math.max(1, right - left)));
         return min + f * (max - min);
       }
@@ -557,7 +529,7 @@
       node.addEventListener('pointerup', release);
       node.addEventListener('pointercancel', release);
       node.addEventListener('keydown', function (e) {
-        var cur = Number(getPath(path));
+        var cur = currentDisplay();
         var next = null;
         if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') next = cur - step;
         else if (e.key === 'ArrowRight' || e.key === 'ArrowUp') next = cur + step;
@@ -570,22 +542,45 @@
     });
   }
 
+  function applyToggle(path, next) {
+    if (path === 'assist_enabled') {
+      if (next) startAssist(); else stopAssist();
+      return;
+    }
+    if (path === 'prediction_enabled') {
+      if (next) {
+        state.det.prediction_ms = state.lastPrediction > 0 ? state.lastPrediction : 120;
+      } else {
+        if (state.det.prediction_ms > 0) state.lastPrediction = state.det.prediction_ms;
+        state.det.prediction_ms = 0;
+      }
+      syncSlider(document.querySelector('.slider[data-bind="det.prediction_ms"]'), state.det.prediction_ms);
+      onSettingChanged();
+      return;
+    }
+    setPath(path, next);
+    onSettingChanged();
+  }
+
   function bindToggles(root) {
-    $$('.trow', root).forEach(function (row) {
-      row.addEventListener('click', function () {
-        var sw = $('.switch', row);
-        if (!sw) return;
-        var next = sw.getAttribute('aria-checked') !== 'true';
-        sw.setAttribute('aria-checked', String(next));
+    $$('.crow', root).forEach(function (row) {
+      function activate() {
+        if (row.classList.contains('disabled')) return;
         var path = row.dataset.toggle;
-        setPath(path, next);
-        onSettingChanged(kindOf(path));
+        var next = !toggleState(path);
+        var box = $('.check', row);
+        if (box) box.setAttribute('aria-checked', String(next));
+        applyToggle(path, next);
+      }
+      row.addEventListener('click', activate);
+      row.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); activate(); }
       });
     });
   }
 
   function bindCombos(root) {
-    $$('.combo', root).forEach(function (btn) {
+    $$('.pick', root).forEach(function (btn) {
       btn.addEventListener('click', function (e) { e.stopPropagation(); openCombo(btn); });
     });
   }
@@ -606,17 +601,17 @@
   // ------------------------------------------------------------------ navigation
 
   function renderNav() {
-    var nav = $('#tabs');
+    var nav = $('#cats');
     if (!nav) return;
     var q = state.search.trim().toLowerCase();
     var items = PAGES.filter(function (p) { return !q || p.label.toLowerCase().indexOf(q) >= 0; });
     if (!items.length) {
-      nav.innerHTML = '<div class="tabs-empty">No pages match that search.</div>';
+      nav.innerHTML = '<div class="cats-empty">No pages match that search.</div>';
       return;
     }
     nav.innerHTML = items.map(function (p) {
-      return '<button class="tab" type="button" data-nav="' + p.id + '"' + (p.id === state.page ? ' aria-current="page"' : '') + '>' +
-        icon(p.icon, 16) + '<span>' + esc(p.label) + '</span></button>';
+      return '<button class="cat" type="button" data-nav="' + p.id + '"' + (p.id === state.page ? ' aria-current="page"' : '') + '>' +
+        icon(p.icon, 17) + '<span>' + esc(p.label) + '</span></button>';
     }).join('');
   }
 
@@ -644,16 +639,18 @@
     host.innerHTML = BUILDERS[state.page](meta);
     bindPage(host);
     patchSwatches();
-    setupPracticeCanvas();
-    patchLive();
     patchTelemetry();
   }
 
   function renderAll(animate) {
     var meta = PAGES.filter(function (p) { return p.id === state.page; })[0];
     renderNav();
-    var context = $('#barContext');
-    if (context) context.textContent = meta ? meta.title : '';
+    var crumb = $('#crumbPage');
+    if (crumb) crumb.textContent = meta.title;
+    var title = $('#pageTitle');
+    if (title) title.textContent = meta.title;
+    var headMeta = $('#headMeta');
+    if (headMeta) headMeta.textContent = 'Target: closest';
     renderPage();
     if (animate) {
       var page = $('#page');
@@ -661,240 +658,177 @@
       void page.offsetWidth;
       page.classList.add('enter');
     }
-    refreshStickyAll();
-    patchTelemetry();
+    var scroll = $('#pageScroll');
+    if (scroll) scroll.scrollTop = 0;
+    refreshSticky();
+    refreshStatus();
   }
 
-  function buildSettingsPage(meta, cards, kind, saveLabel) {
-    return pageHead(meta, '') + '<div class="page-scroll stack">' + cards + '</div>' + stickyFooter(kind, saveLabel);
+  function refreshViews() {
+    if (state.page === 'assist') rerenderPage();
+    else { refreshStatus(); patchTelemetry(); }
   }
 
-  function toggleRows(list) {
-    return list.map(function (item) { return toggleHtml(item[0], item[1], getPath(item[0])); }).join('');
+  function setClosed(closed) {
+    state.closed = closed;
+    document.body.classList.toggle('closed', closed);
+    var veil = $('#closedVeil');
+    if (veil) veil.hidden = !closed;
+    if (closed) closeLayers();
+    else refreshStatus();
   }
-
-  // ------------------------------------------------------------------ slider specs
-
-  var ASSIST_SLIDERS = {
-    region_w: spec('det.region_width', 'Capture width', 160, 1920, { unit: ' px' }),
-    region_h: spec('det.region_height', 'Capture height', 160, 1080, { unit: ' px' }),
-    offset_x: spec('det.region_offset_x', 'Horizontal offset', -960, 960, { unit: ' px' }),
-    offset_y: spec('det.region_offset_y', 'Vertical offset', -540, 540, { unit: ' px' }),
-    capture_fps: spec('det.capture_fps', 'Capture limit', 5, 240, { unit: ' fps' }),
-    render_fps: spec('det.render_fps', 'Overlay limit', 1, 240, { unit: ' fps' }),
-    confidence: spec('det.confidence_percent', 'Model confidence', 1, 99, { unit: '%' }),
-    aim_radius: spec('det.aim_radius', 'Aim radius (0 = off)', 0, 1200, { unit: ' px', zero: 'Off' }),
-    sensitivity: spec('det.sensitivity', 'Lock-on strength', 1, 200, { unit: '%' }),
-    smoothing: spec('det.smoothing', 'Smoothing', 5, 95, { unit: '%' }),
-    body_offset: spec('det.body_point_offset', 'Aim point from top of body', 0, 100, { unit: '%' }),
-    prediction: spec('det.prediction_ms', 'Prediction', 0, 500, { unit: ' ms' }),
-    fov: spec('det.fov_degrees', 'Capture field of view', 5, 170, { unit: ' deg' }),
-    dpi: spec('det.mouse_dpi', 'Mouse DPI', 100, 3200, { step: 50, unit: ' dpi' }),
-    game_sens: spec('det.game_sensitivity', 'In-game sensitivity', 0.1, 10, { step: 0.05, dec: 2, unit: 'x' }),
-    xhair_size: spec('det.crosshair_size', 'Crosshair size', 3, 80, { unit: ' px' }),
-    xhair_width: spec('det.crosshair_width', 'Crosshair width', 1, 8, { unit: ' px' }),
-    xhair_period: spec('det.crosshair_period', 'Spin period', 0, 20, { step: 0.1, dec: 1, unit: ' s', zero: 'Still' })
-  };
-
-  var PRAC_SLIDERS = {
-    radius: spec('prac.target_radius', 'Target size', 8, 60, { unit: ' px' }),
-    speed: spec('prac.target_speed', 'Target speed', 20, 700, { unit: ' px/s' }),
-    count: spec('prac.target_count', 'Targets at once', 1, 12),
-    duration: spec('prac.duration_seconds', 'Session length', 15, 300, { unit: ' s' }),
-    fps_cap: spec('prac.fps_cap', 'Render cap', 0, 240, { unit: ' fps', zero: 'Uncapped' }),
-    aim_radius: spec('prac.aim_radius', 'Aim-radius highlight', 0, 600, { unit: ' px', zero: 'Off' }),
-    xhair_size: spec('prac.crosshair_size', 'Star size', 4, 50, { unit: ' px' }),
-    xhair_width: spec('prac.crosshair_width', 'Line width', 1, 8, { unit: ' px' }),
-    xhair_spin: spec('prac.crosshair_spin', 'Spin period', 0, 20, { unit: ' s', zero: 'Still' })
-  };
 
   // ------------------------------------------------------------------ pages
 
-  function buildAssist(meta) {
+  function buildAssist() {
     var a = state.assist;
-    var d = state.det;
-    var info = statusInfo();
     var idle = a.phase === 'stopped' || a.phase === 'loading';
-    var dash = idle ? '\u2014' : null;
-    var metrics = [
-      ['mCap', dash || String(Math.round(a.fps)), 'Capture FPS'],
-      ['mInf', dash || String(Math.round(a.inf)), 'Inference FPS'],
-      ['mLat', dash || a.ms.toFixed(1), 'Latency ms'],
-      ['mDet', dash || String(a.det), 'Detections']
-    ];
-    var movement = a.aiming ? 'Aiming' : a.held ? 'Key held, idle' : 'Idle';
-    var hero = '<section class="card raised hero">' +
-      '<div class="hero-left">' +
-      '<span class="pill" style="--tone:' + info.color + '"><span class="dot' + (info.pulse ? ' pulsing' : '') + '" style="--dot:' + info.color + '"></span>' + info.text + '</span>' +
-      '<h2>' + esc(info.headline) + '</h2>' +
-      '<p>' + esc(info.detail) + '</p>' +
-      '</div>' +
-      '<div class="hero-metrics">' +
-      metrics.map(function (m) {
-        return '<div class="metric"><b id="' + m[0] + '"' + (idle ? ' class="idle"' : '') + '>' + m[1] + '</b><span>' + m[2] + '</span></div>';
-      }).join('') +
-      '</div></section>';
-    var backendNames = ['Teensy Raw HID', 'Windows mouse_event', 'Windows SendInput'];
-    var backendLabel = idle ? '\u2014' : backendNames[Math.max(0, Math.min(2, Number(d.mouse_backend) || 0))];
-    var activation = '<section class="card">' + sectionHead('Activation', 'hold-gated') + '<div class="card-body">' +
-      kv('Activation key', KEYS[d.activation_key]) + kv('Pause key', KEYS[d.pause_key]) +
-      kv('Mouse output', backendLabel) +
-      '<div class="kv"><span>Cursor movement</span><b id="heroMovement"' + (a.aiming ? ' class="good"' : '') + '>' + movement + '</b></div>' +
-      '<div class="kv"><span>Moves sent</span><b id="heroMoves">' + (idle ? '\u2014' : String(a.moves)) + '</b></div>' +
-      '<p class="helper-p">Cursor movement is applied only while the activation key is held. Releasing it, pressing the pause key or choosing Stop interrupts immediately.</p>' +
-      '</div></section>';
-    var capture = '<section class="card">' + sectionHead('Capture & model', 'sunxds_0.8.0.onnx') + '<div class="card-body">' +
-      kv('Region', d.region_width + ' x ' + d.region_height + ' px') +
-      kv('Offset', d.region_offset_x + ', ' + d.region_offset_y) +
-      kv('Confidence', d.confidence_percent + '%') +
-      kv('Capture limit', d.capture_fps + ' fps') +
-      kv('Overlay limit', d.render_fps + ' fps') +
-      '</div></section>';
-    var rules = ['Cursor movement only happens while the activation key is held.',
-      'Releasing the key, pressing pause or choosing Stop stops movement at once.',
-      'DirectX capture sees fullscreen games; use the Teensy mouse bridge or run as administrator if a game ignores synthetic input.',
-      'No automatic clicks, no hidden input methods, no anti-cheat bypass.'];
-    var behaviour = '<section class="card">' + sectionHead('How assistance behaves', 'visible and interruptible') + '<div class="card-body">' +
-      rules.map(function (r) { return '<div class="shield-row">' + icon('shield', 15) + esc(r) + '</div>'; }).join('') +
-      '</div></section>';
-    return pageHead(meta, '') + '<div class="page-scroll stack">' + hero +
-      '<div class="grid2 cards-row">' + activation + capture + '</div>' + behaviour + '</div>';
+    var dash = '\u2014';
+    var left = '';
+    left += card('gear', 'General', 'Start and stop detection, and set the core aim height and confidence.',
+      checkRow('assist_enabled', 'Enabled') +
+      sliderHtml(spec('det.body_point_offset', 'Aim height', 0, 1, { step: 0.01, dec: 2, transform: 'aimHeight' })) +
+      sliderHtml(spec('det.confidence_percent', 'Model confidence', 1, 99, { unit: '%' })) +
+      '<div class="actions-row">' +
+      '<button class="btn" type="button" data-action="assist-pause"' + (a.phase === 'running' || a.phase === 'paused' ? '' : ' disabled') + '>' +
+      icon(a.phase === 'paused' ? 'play' : 'pause', 13) + '<span>' + (a.phase === 'paused' ? 'Resume' : 'Pause') + '</span></button>' +
+      '<button class="btn" type="button" data-action="assist-stop"' + (a.phase === 'stopped' ? ' disabled' : '') + '>' + icon('stop', 13) + '<span>Stop</span></button></div>');
+
+    left += card('keyboard', 'Activation', 'Hold the activation key to move the cursor onto the closest detected target; the pause key interrupts at once.',
+      pickRow('det.activation_key', 'Key 1', comboText('det.activation_key')) +
+      pickRow('det.pause_key', 'Key 2', comboText('det.pause_key')) +
+      pickRow('det.mouse_backend', 'Mouse output', comboText('det.mouse_backend')));
+
+    left += card('timer', 'Prediction', 'Lead the cursor ahead of a moving target using its tracked velocity.',
+      checkRow('prediction_enabled', 'Enabled') +
+      sliderHtml(spec('det.prediction_ms', 'Prediction', 0, 500, { unit: ' ms' })));
+
+    left += card('gauge', 'Telemetry', 'Live values while assistance runs.',
+      '<div class="row"><span class="lbl">Status</span><b class="vbox' + (a.phase === 'running' ? ' good' : ' idle') + '" id="tState">' + esc(statusInfo().text) + '</b></div>' +
+      telemetryRow('Capture FPS', 'tCap', idle ? dash : Math.round(a.fps), idle ? 'idle' : '') +
+      telemetryRow('Inference FPS', 'tInf', idle ? dash : Math.round(a.inf), idle ? 'idle' : '') +
+      telemetryRow('Latency ms', 'tLat', idle ? dash : a.ms.toFixed(1), idle ? 'idle' : '') +
+      telemetryRow('Detections', 'tDet', idle ? dash : a.det, idle ? 'idle' : '') +
+      telemetryRow('Moves sent', 'tMoves', idle ? dash : a.moves, idle ? 'idle' : '') +
+      telemetryRow('Failed input', 'tFail', idle ? dash : 0, idle ? 'idle' : '') +
+      '<div class="row"><span class="lbl">Cursor movement</span><b class="vbox' + (a.aiming ? ' good' : ' idle') + '" id="heroMovement">' + esc(a.aiming ? 'Tracking the target' : a.held ? 'Key held, no target' : 'Idle') + '</b></div>' +
+      '<p class="note">Cursor movement only happens while the activation key is held. Releasing the key, pressing pause or choosing Stop stops movement at once. DirectX capture sees fullscreen games; use the Teensy mouse bridge or run as administrator if a game ignores synthetic input. No automatic clicks, no hidden input methods, no anti-cheat bypass.</p>');
+
+    var right = '';
+    right += card('scope', 'FOV / Aim range', 'The capture range and what the visible overlay draws.',
+      sliderHtml(spec('det.fov_degrees', 'Capture field of view', 5, 170, { unit: ' deg' })) +
+      sliderHtml(spec('det.aim_radius', 'Aim radius', 0, 1200, { unit: ' px', zero: 'Off' })) +
+      checkRow('det.show_aim_radius', 'Show aim radius') +
+      checkRow('det.show_capture_border', 'Show capture border') +
+      sliderHtml(spec('det.crosshair_width', 'Line thickness', 1, 8, { unit: ' px' })));
+
+    right += card('crosshair', 'Accuracy', 'How quickly and smoothly the cursor closes the gap to the target.',
+      sliderHtml(spec('det.smoothing', 'Smoothness', 5, 95, { unit: '%' })) +
+      sliderHtml(spec('det.sensitivity', 'Lock-on strength', 1, 200, { unit: '%' })) +
+      sliderHtml(spec('det.mouse_dpi', 'Mouse DPI', 100, 3200, { step: 50, unit: ' dpi' })) +
+      sliderHtml(spec('det.game_sensitivity', 'In-game sensitivity', 0.1, 10, { step: 0.05, dec: 2, unit: 'x' })) +
+      checkRow('det.calibration_enabled', 'Use measured gain') +
+      '<div class="actions-row">' +
+      '<button class="btn" type="button" data-action="calibrate"' + (a.phase === 'running' ? '' : ' disabled') + '>' + icon('pulse', 13) + '<span>' + (a.calibrating ? 'Cancel calibration' : 'Calibrate aim gain') + '</span></button></div>' +
+      '<p class="note" id="calNote">' + esc(calibrationNoteText()) + '</p>');
+
+    right += card('eye', 'Target selection', 'Which detection is chosen and held while the key is down.',
+      checkRow('det.lock_target', 'Keep a stable tracked target') +
+      checkRow('det.include_training_targets', 'Include training-target classes') +
+      checkRow('det.prefer_head_point', 'Prefer a head point when present') +
+      checkRow('det.auto_switch_profiles', 'Switch profile for the bound game in front') +
+      '<p class="note">Holding the activation key locks the closest detected target and moves the mouse onto it; releasing it stops movement at once.</p>');
+
+    return '<div class="col">' + left + '</div><div class="col">' + right + '</div>';
   }
 
-  function buildAssistSettings(meta) {
+  function buildAssistSettings() {
     var d = state.det;
-    var cards = '';
-    cards += '<section class="card">' + sectionHead('Capture region', 'the screen area the detector reads') + '<div class="card-body">' +
-      grid2([ASSIST_SLIDERS.region_w, ASSIST_SLIDERS.region_h, ASSIST_SLIDERS.offset_x, ASSIST_SLIDERS.offset_y, ASSIST_SLIDERS.capture_fps, ASSIST_SLIDERS.render_fps].map(sliderHtml).join('')) +
-      '</div></section>';
-    cards += '<section class="card">' + sectionHead('Target selection', 'which detection is chosen and held') + '<div class="card-body">' +
-      grid2(sliderHtml(ASSIST_SLIDERS.confidence) + sliderHtml(ASSIST_SLIDERS.aim_radius)) +
-      toggleRows([['det.lock_target', 'Keep a stable tracked target'], ['det.include_training_targets', 'Include training-target classes'], ['det.prefer_head_point', 'Prefer a head point when present'], ['det.auto_switch_profiles', 'Switch profile for the bound game in front']]) +
-      '</div></section>';
     var a = state.assist;
-    var gainNote = a.calibrating
-      ? (a.calMessage || 'Hold the activation key on a visible target.')
-      : (a.calResult > 0 ? 'Measured ' + a.calResult.toFixed(3) + ' counts per pixel'
-        : (a.phase === 'running' ? 'Hold activation on a visible target' : 'Start assistance to calibrate'));
-    cards += '<section class="card">' + sectionHead('Cursor response', 'lock-on strength, smoothing and calibration') + '<div class="card-body">' +
-      grid2([ASSIST_SLIDERS.sensitivity, ASSIST_SLIDERS.smoothing, ASSIST_SLIDERS.fov, ASSIST_SLIDERS.dpi,
-        ASSIST_SLIDERS.game_sens, ASSIST_SLIDERS.prediction, ASSIST_SLIDERS.body_offset,
-        comboRowHtml('det.mouse_backend', 'Mouse output', COMBO['det.mouse_backend'].items, d.mouse_backend)].join('')) +
-      '<div class="row-actions" style="margin-top:14px">' +
-      '<button class="btn" type="button" data-action="calibrate"' + (a.phase === 'running' ? '' : ' disabled') + '>' + icon('pulse', 15) + '<span>' + (a.calibrating ? 'Cancel calibration' : 'Calibrate aim gain') + '</span></button>' +
-      '<span class="helper-p" id="calNote" style="margin:0">' + esc(gainNote) + '</span></div>' +
-      toggleRows([['det.calibration_enabled', 'Use measured gain']]) +
-      '<p class="helper-p">Measured gain: ' + (Number(d.counts_per_pixel) > 0 ? esc(Number(d.counts_per_pixel).toFixed(3) + ' counts per pixel') : 'not calibrated yet') + '</p>' +
-      '</div></section>';
-    cards += '<section class="card">' + sectionHead('Keys', 'hold to assist, tap to pause') + '<div class="card-body">' +
-      comboRowHtml('det.activation_key', 'Activation key', KEYS, d.activation_key) +
-      comboRowHtml('det.pause_key', 'Pause key', KEYS, d.pause_key) +
-      '</div></section>';
-    var flags = [
-      ['det.show_overlay', 'Show transparent overlay'], ['det.show_capture_border', 'Capture-region border'],
-      ['det.show_boxes', 'Detection boxes'], ['det.show_labels', 'Class labels'],
-      ['det.show_confidence', 'Confidence values'], ['det.show_target_line', 'Selected-target line'],
-      ['det.show_prediction_line', 'Prediction line'], ['det.show_aim_radius', 'Aim-radius ring'],
-      ['det.show_crosshair', 'Center crosshair']
-    ];
-    cards += '<section class="card">' + sectionHead('Overlay & crosshair', 'what the visible overlay draws') + '<div class="card-body">' +
-      '<div class="toggles-grid">' + toggleRows(flags) + '</div>' +
-      grid3([ASSIST_SLIDERS.xhair_size, ASSIST_SLIDERS.xhair_width, ASSIST_SLIDERS.xhair_period].map(sliderHtml).join('')) +
-      colourRowHtml('det.crosshair_colour', 'Crosshair colour', d.crosshair_colour) +
-      '</div></section>';
-    return buildSettingsPage(meta, cards, 'assist', 'Save & apply');
+    var left = '';
+    left += card('monitor', 'Capture region', 'The screen area the detector reads.',
+      sliderHtml(spec('det.region_width', 'Capture width', 160, 1920, { unit: ' px' })) +
+      sliderHtml(spec('det.region_height', 'Capture height', 160, 1080, { unit: ' px' })) +
+      sliderHtml(spec('det.region_offset_x', 'Horizontal offset', -960, 960, { unit: ' px' })) +
+      sliderHtml(spec('det.region_offset_y', 'Vertical offset', -540, 540, { unit: ' px' })) +
+      sliderHtml(spec('det.capture_fps', 'Capture limit', 5, 240, { unit: ' fps' })) +
+      sliderHtml(spec('det.render_fps', 'Overlay limit', 1, 240, { unit: ' fps' })));
+
+    left += card('crosshair', 'Cursor response', 'Lock-on strength, smoothing and calibration.',
+      sliderHtml(spec('det.sensitivity', 'Lock-on strength', 1, 200, { unit: '%' })) +
+      sliderHtml(spec('det.smoothing', 'Smoothing', 5, 95, { unit: '%' })) +
+      sliderHtml(spec('det.fov_degrees', 'Capture field of view', 5, 170, { unit: ' deg' })) +
+      sliderHtml(spec('det.mouse_dpi', 'Mouse DPI', 100, 3200, { step: 50, unit: ' dpi' })) +
+      sliderHtml(spec('det.game_sensitivity', 'In-game sensitivity', 0.1, 10, { step: 0.05, dec: 2, unit: 'x' })) +
+      sliderHtml(spec('det.prediction_ms', 'Prediction', 0, 500, { unit: ' ms' })) +
+      sliderHtml(spec('det.body_point_offset', 'Aim point from top of body', 0, 100, { unit: '%' })) +
+      pickRow('det.mouse_backend', 'Mouse output', comboText('det.mouse_backend')) +
+      '<div class="actions-row">' +
+      '<button class="btn" type="button" data-action="calibrate"' + (a.phase === 'running' ? '' : ' disabled') + '>' + icon('pulse', 13) + '<span>' + (a.calibrating ? 'Cancel calibration' : 'Calibrate aim gain') + '</span></button></div>' +
+      '<p class="note" id="calNote">' + esc(calibrationNoteText()) + '</p>' +
+      checkRow('det.calibration_enabled', 'Use measured gain') +
+      '<p class="note">Measured gain: ' + (Number(d.counts_per_pixel) > 0 ? esc(Number(d.counts_per_pixel).toFixed(3) + ' counts per pixel') : 'not calibrated yet') + '</p>');
+
+    left += card('keyboard', 'Keys', 'Hold to assist, tap to pause.',
+      pickRow('det.activation_key', 'Activation key', comboText('det.activation_key')) +
+      pickRow('det.pause_key', 'Pause key', comboText('det.pause_key')));
+
+    var right = '';
+    right += card('target', 'Target selection', 'Which detection is chosen and held.',
+      sliderHtml(spec('det.confidence_percent', 'Model confidence', 1, 99, { unit: '%' })) +
+      sliderHtml(spec('det.aim_radius', 'Aim radius (0 = off)', 0, 1200, { unit: ' px', zero: 'Off' })) +
+      checkRow('det.lock_target', 'Keep a stable tracked target') +
+      checkRow('det.include_training_targets', 'Include training-target classes') +
+      checkRow('det.prefer_head_point', 'Prefer a head point when present') +
+      checkRow('det.auto_switch_profiles', 'Switch profile for the bound game in front'));
+
+    right += card('eye', 'Overlay & crosshair', 'What the visible overlay draws.',
+      checkRow('det.show_overlay', 'Show transparent overlay') +
+      checkRow('det.show_capture_border', 'Capture-region border') +
+      checkRow('det.show_boxes', 'Detection boxes') +
+      checkRow('det.show_labels', 'Class labels') +
+      checkRow('det.show_confidence', 'Confidence values') +
+      checkRow('det.show_target_line', 'Selected-target line') +
+      checkRow('det.show_prediction_line', 'Prediction line') +
+      checkRow('det.show_aim_radius', 'Aim-radius ring') +
+      checkRow('det.show_crosshair', 'Center crosshair') +
+      '<div class="card-gap"></div>' +
+      sliderHtml(spec('det.crosshair_size', 'Crosshair size', 3, 80, { unit: ' px' })) +
+      sliderHtml(spec('det.crosshair_width', 'Crosshair width', 1, 8, { unit: ' px' })) +
+      sliderHtml(spec('det.crosshair_period', 'Spin period', 0, 20, { step: 0.1, dec: 1, unit: ' s', zero: 'Still' })) +
+      colourRow('det.crosshair_colour', 'Crosshair colour'));
+
+    return '<div class="col">' + left + '</div><div class="col">' + right + '</div>' + stickyFooter('Save & apply');
   }
 
-  function buildPracticeSettings(meta) {
-    var cards = '';
-    cards += '<section class="card">' + sectionHead('Targets', 'how the range is populated') + '<div class="card-body">' +
-      grid2([PRAC_SLIDERS.radius, PRAC_SLIDERS.speed, PRAC_SLIDERS.count, PRAC_SLIDERS.duration].map(sliderHtml).join('')) +
-      '</div></section>';
-    cards += '<section class="card">' + sectionHead('Range & render', 'pacing and highlights') + '<div class="card-body">' +
-      grid2(sliderHtml(PRAC_SLIDERS.fps_cap) + sliderHtml(PRAC_SLIDERS.aim_radius)) +
-      '<div class="toggles-grid">' +
-      toggleRows([['prac.show_crosshair', 'Show spinning star crosshair'], ['prac.show_aim_radius', 'Show aim-radius ring'],
-        ['prac.show_labels', 'Show target labels'], ['prac.show_trails', 'Show target motion trails']]) +
-      '</div></div></section>';
-    cards += '<section class="card">' + sectionHead('Crosshair', 'appearance of the spinning star') + '<div class="card-body">' +
-      grid3([PRAC_SLIDERS.xhair_size, PRAC_SLIDERS.xhair_width, PRAC_SLIDERS.xhair_spin].map(sliderHtml).join('')) +
-      colourRowHtml('prac.crosshair_colour', 'Star colour', state.prac.crosshair_colour) +
-      '</div></section>';
-    return buildSettingsPage(meta, cards, 'practice', 'Save changes');
-  }
-
-  function buildDashboard(meta) {
-    var actions = '<button class="btn primary" type="button" data-action="start-practice">' + icon('play', 15) + '<span>Start practice</span></button>';
-    var stats = [
-      ['hits', 'Hits', 'targets struck this session', '#5FD3A2'],
-      ['accuracy', 'Accuracy', 'of all clicks placed', '#8F7BFF'],
-      ['best', 'Best streak', 'consecutive hits in a row', '#E9B45F']
-    ];
-    var statHtml = stats.map(function (s) {
-      return '<section class="card stat"><div class="stat-head"><i style="--tone:' + s[3] + '"></i>' + s[1] + '</div>' +
-        '<b data-live="' + s[0] + '">' + liveStats()[s[0]] + '</b><span>' + s[2] + '</span></section>';
-    }).join('');
-    var text = sessionText();
-    var card = '<div class="stats-row">' + statHtml + '</div>';
-    card += '<section class="card session-card"><h2 data-live="sessTitle">' + esc(text.title) + '</h2>' +
-      '<p data-live="sessDetail">' + esc(text.detail) + '</p>' +
-      '<div class="progress"><i id="sessBar" style="width:0%"></i></div></section>';
-    card += '<section class="card">' + sectionHead('Recent activity', 'this run') + '<div class="act-list" id="dashActivity">' + activityListHtml() + '</div></section>';
-    return pageHead(meta, actions) + '<div class="page-scroll stack">' + card + '</div>';
-  }
-
-  function buildPractice(meta) {
-    var s = state.session;
-    var actions = '<button class="btn" type="button" data-action="stop-practice"' + (s.active || s.hits + s.misses > 0 ? '' : ' disabled') + '>Stop</button>' +
-      '<button class="btn primary" type="button" data-action="start-practice">' + icon('play', 15) + '<span>' + (s.active ? 'Restart session' : 'Start session') + '</span></button>';
-    var v = liveStats();
-    var strip = '<section class="card stat-strip">' +
-      '<div class="strip-cell"><span>Hits</span><b data-live="hits">' + v.hits + '</b></div>' +
-      '<div class="strip-cell"><span>Misses</span><b data-live="misses">' + v.misses + '</b></div>' +
-      '<div class="strip-cell"><span>Accuracy</span><b data-live="accuracy">' + v.accuracy + '</b></div>' +
-      '<div class="strip-cell"><span>Best streak</span><b data-live="best">' + v.best + '</b></div>' +
-      '<div class="strip-cell"><span>Time left</span><b data-live="timeleft">' + v.timeleft + '</b></div>' +
-      '</section>';
-    var canvas = '<div class="practice-canvas">' +
-      '<canvas id="practiceCanvas"></canvas>' +
-      '<div class="practice-empty" id="practiceEmpty">' + icon('target', 32) + '<b>The range is quiet</b><span>Start a session to warm up against moving targets.</span></div>' +
-      '</div>';
-    return pageHead(meta, actions) + '<div class="page-scroll fill">' + strip + canvas + '</div>';
-  }
-
-  function buildProfiles(meta, kind) {
-    var list = state.profiles[kind];
-    var sel = state.selected[kind];
-    var name = state.names[kind];
-    var label = kind === 'assist' ? 'assist' : 'practice';
+  function buildProfiles() {
+    var list = state.profiles;
+    var sel = state.selected;
+    var name = state.names.assist;
     var rows = list.length
       ? list.map(function (n) {
-          var binding = kind === 'assist' ? (state.games.assist[n] || '') : '';
-          return '<button class="prow" type="button" data-action="select-profile" data-kind="' + kind + '" data-name="' + esc(n) + '"' + (n === sel ? ' aria-current="true"' : '') + '>' +
-            icon(n === sel ? 'layers' : 'folder', 16) + '<span>' + esc(n) + (binding ? '  \u00b7  ' + esc(binding) : '') + '</span></button>';
+          var binding = state.games[n] || '';
+          return '<button class="prow" type="button" data-action="select-profile" data-name="' + esc(n) + '"' + (n === sel ? ' aria-current="true"' : '') + '>' +
+            icon(n === sel ? 'layers' : 'folder', 15) + '<span>' + esc(n) + (binding ? '  \u00b7  ' + esc(binding) : '') + '</span></button>';
         }).join('')
-      : '<div class="empty">' + icon('layers', 28) + '<b>No ' + label + ' profiles yet</b><span>Name a configuration on the right and choose Save as to keep it here.</span></div>';
-    var form = '<div class="profile-form">' +
-      '<label for="profileName">Profile name</label>' +
-      '<input class="field" id="profileName" type="text" data-text="names.' + kind + '" value="' + esc(name) + '" placeholder="Name this configuration" autocomplete="off" spellcheck="false">' +
-      (kind === 'assist'
-        ? '<label for="profileGame">Bound game process</label>' +
-          '<input class="field" id="profileGame" type="text" data-text="gameInput" value="' + esc(state.gameInput || '') + '" placeholder="e.g. cs2.exe" autocomplete="off" spellcheck="false">' +
-          '<button class="btn" type="button" data-action="bind-profile" data-kind="assist"' + (sel ? '' : ' disabled') + '>Bind</button>'
-        : '') +
-      '<button class="btn primary" type="button" data-action="save-profile" data-kind="' + kind + '">Save as</button>' +
-      '<button class="btn" type="button" data-action="load-profile" data-kind="' + kind + '"' + (sel ? '' : ' disabled') + '>Load selected</button>' +
-      (kind === 'practice' ? '<button class="btn" type="button" data-action="duplicate-profile" data-kind="' + kind + '"' + (sel ? '' : ' disabled') + '>Duplicate selected</button>' : '') +
-      '<button class="btn" type="button" data-action="rename-profile" data-kind="' + kind + '"' + (sel ? '' : ' disabled') + '>Rename selected</button>' +
-      '<button class="btn danger" type="button" data-action="delete-profile" data-kind="' + kind + '"' + (sel ? '' : ' disabled') + '>Delete selected</button>' +
-      '<p class="profile-hint">' + (kind === 'assist'
-        ? 'A profile keeps capture region, target selection, cursor response, keys and overlay settings together. Enter a game process such as cs2.exe and choose Save as (or Bind) so auto-switch loads this profile when that game is in front. Loading asks before replacing unsaved edits.'
-        : 'Practice profiles store targets, session length, render cap and crosshair appearance. Duplicating copies the selected profile under the name in the field above.') +
-      '</p></div>';
-    return pageHead(meta, '') + '<div class="split">' +
-      '<section class="card">' + sectionHead('Saved profiles', list.length + ' stored') + '<div class="plist">' + rows + '</div></section>' +
-      '<section class="card">' + sectionHead('Store or apply', kind === 'assist' ? 'assist_profiles' : 'profiles') + form + '</section>' +
-      '</div>';
+      : '<div class="empty">' + icon('layers', 26) + '<b>No profiles yet</b><span>Name a configuration on the right and choose Save as to keep it here.</span></div>';
+
+    var form = '<label class="field-label" for="profileName">Profile name</label>' +
+      '<input class="field" id="profileName" type="text" data-text="names.assist" value="' + esc(name) + '" placeholder="Name this configuration" autocomplete="off" spellcheck="false">' +
+      '<label class="field-label" for="profileGame">Bound game process</label>' +
+      '<input class="field" id="profileGame" type="text" data-text="gameInput" value="' + esc(state.gameInput || '') + '" placeholder="e.g. cs2.exe" autocomplete="off" spellcheck="false">' +
+      '<div class="form-actions">' +
+      '<button class="btn" type="button" data-action="bind-profile"' + (sel ? '' : ' disabled') + '>Bind</button>' +
+      '<button class="btn primary" type="button" data-action="save-profile">Save as</button>' +
+      '<button class="btn" type="button" data-action="load-profile"' + (sel ? '' : ' disabled') + '>Load selected</button>' +
+      '<button class="btn" type="button" data-action="rename-profile"' + (sel ? '' : ' disabled') + '>Rename selected</button>' +
+      '<button class="btn danger span" type="button" data-action="delete-profile"' + (sel ? '' : ' disabled') + '>Delete selected</button>' +
+      '</div>' +
+      '<p class="note">A profile keeps capture region, target selection, cursor response, keys and overlay settings together. Enter a game process such as cs2.exe and choose Save as (or Bind) so auto-switch loads this profile when that game is in front. Loading asks before replacing unsaved edits.</p>';
+
+    var left = card('layers', 'Saved profiles', list.length + ' stored', rows);
+    var right = card('folder', 'Store or apply', 'assist_profiles', form);
+    return '<div class="col">' + left + '</div><div class="col">' + right + '</div>';
   }
 
   function lineClass(line) {
@@ -902,31 +836,29 @@
     if (line.indexOf('FAIL') === 0) return 'fail';
     if (line.indexOf('WARN') === 0) return 'warn';
     if (line.indexOf('INFO') === 0) return 'info';
-    if (line.indexOf('Jewware diagnostics') === 0 || line.indexOf('Model-backed') === 0) return 'head';
+    if (line.indexOf('Grief diagnostics') === 0 || line.indexOf('Model-backed') === 0) return 'head';
     return '';
   }
 
-  function buildDiagnostics(meta) {
+  function buildDiagnostics() {
     var has = !!state.diagnostics;
-    var actions = '<button class="btn" type="button" data-action="copy-report"' + (has ? '' : ' disabled') + '>' + icon('copy', 15) + '<span>Copy report</span></button>' +
-      '<button class="btn primary" type="button" data-action="run-diagnostics">' + icon('pulse', 15) + '<span>Run diagnostics</span></button>';
+    var actions = '<button class="btn small" type="button" data-action="copy-report"' + (has ? '' : ' disabled') + '>' + icon('copy', 13) + '<span>Copy report</span></button>' +
+      '<button class="btn small primary" type="button" data-action="run-diagnostics">' + icon('pulse', 13) + '<span>Run diagnostics</span></button>';
     var body = has
       ? '<div class="report">' + state.diagnostics.map(function (line) {
           if (!line) return '<div class="blank"></div>';
           return '<div class="' + lineClass(line) + '">' + esc(line) + '</div>';
         }).join('') + '</div>'
-      : '<div class="empty" style="padding:56px 24px">' + icon('pulse', 30) + '<b>No report yet</b>' +
+      : '<div class="empty">' + icon('pulse', 30) + '<b>No report yet</b>' +
         '<span>Checks settings, profile storage, target scoring and CPU inference on this machine.</span>' +
-        '<button class="btn primary" type="button" data-action="run-diagnostics">' + icon('pulse', 15) + '<span>Run diagnostics</span></button></div>';
-    return pageHead(meta, actions) +
-      '<section class="card" style="flex:1;min-height:0;display:flex;flex-direction:column">' +
-      sectionHead('Diagnostic report', has ? 'also written to diagnostics.log' : 'not run yet') + body + '</section>';
+        '<button class="btn primary" type="button" data-action="run-diagnostics">' + icon('pulse', 13) + '<span>Run diagnostics</span></button></div>';
+    return card('info', 'Diagnostic report', has ? 'also written to diagnostics.log' : 'not run yet', body, { actions: actions, full: true });
   }
 
   var BUILDERS = {
     'assist': buildAssist,
     'assist-settings': buildAssistSettings,
-    'assist-profiles': function (meta) { return buildProfiles(meta, 'assist'); },
+    'assist-profiles': buildProfiles,
     'diagnostics': buildDiagnostics
   };
 
@@ -964,10 +896,9 @@
       a.calMessage = 'Calibration complete';
       state.det.calibration_enabled = true;
       state.det.counts_per_pixel = a.calResult;
-      onSettingChanged('assist');
+      onSettingChanged();
       report('Calibration complete: 0.104 counts per pixel. Save to keep it.', 1);
       rerenderPage();
-      refreshStatus();
       return;
     }
     calTimer = setTimeout(calibrateStep, 520);
@@ -1005,8 +936,7 @@
     state.assist.calResult = 0;
     state.assist.calProgress = 0;
     state.assist.calMessage = '';
-    rerenderPage();
-    refreshStatus();
+    refreshViews();
     clearTimeout(loadTimer);
     loadTimer = setTimeout(function () {
       if (state.assist.phase !== 'loading') return;
@@ -1015,7 +945,7 @@
       state.assist.inf = 24;
       state.assist.ms = 21;
       state.assist.det = 2;
-      if (state.page === 'assist') rerenderPage();
+      refreshViews();
       report('Assistance started. Hold the activation key for cursor movement.', 1);
     }, 1400);
     clearInterval(assistTimer);
@@ -1030,6 +960,7 @@
       a.held = assistTick % 9 > 2 && !a.calibrating;
       a.aiming = a.held && a.det > 0 && !a.calibrating;
       if (a.aiming) a.moves += 2 + Math.floor(Math.random() * 6);
+      if (a.calibrating) patchCalNote();
       patchTelemetry();
     }, 320);
   }
@@ -1043,7 +974,7 @@
     state.assist.aiming = false;
     state.assist.calibrating = false;
     state.assist.moves = 0;
-    if (state.page === 'assist') rerenderPage();
+    refreshViews();
     report('Assistance stopped', 0);
   }
 
@@ -1054,285 +985,13 @@
       a.aiming = false;
       a.calibrating = false;
       clearTimeout(calTimer);
-      if (state.page === 'assist') rerenderPage();
+      refreshViews();
       report('Assistance paused', 2);
     } else if (a.phase === 'paused') {
       a.phase = 'running';
-      if (state.page === 'assist') rerenderPage();
+      refreshViews();
       report('Assistance resumed', 1);
     }
-  }
-
-  // ------------------------------------------------------------------ practice canvas
-
-  var canvasEl = null;
-  var cctx = null;
-  var rafId = 0;
-  var pixelRatio = 1;
-  var cssW = 0;
-  var cssH = 0;
-  var lastFrame = 0;
-  var frameCounter = 0;
-  var observer = null;
-  var targetSeq = 0;
-
-  function measureCanvas() {
-    if (!canvasEl) return;
-    var wrap = canvasEl.parentElement;
-    var r = wrap.getBoundingClientRect();
-    pixelRatio = Math.min(2, window.devicePixelRatio || 1);
-    cssW = Math.max(1, r.width);
-    cssH = Math.max(1, r.height);
-    canvasEl.width = Math.round(cssW * pixelRatio);
-    canvasEl.height = Math.round(cssH * pixelRatio);
-  }
-
-  function makeTarget() {
-    var width = Math.max(160, cssW || 640);
-    var height = Math.max(160, cssH || 420);
-    var radius = state.prac.target_radius;
-    var angle = Math.random() * Math.PI * 2;
-    var speed = state.prac.target_speed;
-    return {
-      id: ++targetSeq,
-      x: radius + 10 + Math.random() * Math.max(1, width - radius * 2 - 20),
-      y: radius + 10 + Math.random() * Math.max(1, height - radius * 2 - 20),
-      vx: Math.cos(angle) * speed,
-      vy: Math.sin(angle) * speed,
-      r: radius
-    };
-  }
-
-  function syncTargets(reset) {
-    var s = state.session;
-    var want = Math.max(1, Math.round(state.prac.target_count));
-    if (reset) s.targets = [];
-    while (s.targets.length > want) s.targets.pop();
-    while (s.targets.length < want) s.targets.push(makeTarget());
-    s.targets.forEach(function (t) {
-      var speed = Math.max(1, state.prac.target_speed);
-      var len = Math.hypot(t.vx, t.vy) || 1;
-      t.vx = (t.vx / len) * speed;
-      t.vy = (t.vy / len) * speed;
-      t.r = state.prac.target_radius;
-    });
-  }
-
-  function startPractice() {
-    state.session = { active: true, elapsed: 0, hits: 0, misses: 0, streak: 0, best: 0, targets: [], cursor: { x: -1, y: -1 } };
-    syncTargets(true);
-    state.statusLine = { text: 'Session running', tone: 0 };
-    report('Practice session started', 0);
-    if (state.page !== 'practice') go('practice');
-    else rerenderPage();
-    patchLive();
-  }
-
-  function stopPractice() {
-    state.session.active = false;
-    state.session.targets = [];
-    state.statusLine = { text: 'Practice stopped.', tone: 0 };
-    report('Practice stopped', 0);
-    rerenderPage();
-    patchLive();
-  }
-
-  function endSession() {
-    state.session.active = false;
-    state.session.targets = [];
-    report('Practice session complete', 1);
-    rerenderPage();
-    patchLive();
-  }
-
-  function drawStar(ctx, cx, cy, radius, width, color, phase) {
-    ctx.strokeStyle = color;
-    ctx.lineWidth = width;
-    ctx.lineJoin = 'round';
-    for (var tri = 0; tri < 2; tri++) {
-      ctx.beginPath();
-      for (var i = 0; i < 3; i++) {
-        var a = phase + tri * Math.PI + i * (Math.PI * 2 / 3);
-        var x = cx + Math.cos(a) * radius;
-        var y = cy + Math.sin(a) * radius;
-        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-      }
-      ctx.closePath();
-      ctx.stroke();
-    }
-  }
-
-  function drawPractice(ts) {
-    rafId = requestAnimationFrame(drawPractice);
-    if (!canvasEl || !cctx) return;
-    var now = ts || 0;
-    var dt = lastFrame ? Math.min(0.05, (now - lastFrame) / 1000) : 0;
-    lastFrame = now;
-    var s = state.session;
-    var p = state.prac;
-    var w = cssW;
-    var h = cssH;
-    var ctx = cctx;
-    if (w < 2 || h < 2) return;
-
-    ctx.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
-    ctx.clearRect(0, 0, w, h);
-    ctx.fillStyle = '#06070A';
-    ctx.fillRect(0, 0, w, h);
-    var glowRadius = Math.max(24, Math.max(w, h) * 0.6);
-    var glow = ctx.createRadialGradient(w / 2, h / 2, 1, w / 2, h / 2, glowRadius);
-    glow.addColorStop(0, 'rgba(143,123,255,0.09)');
-    glow.addColorStop(1, 'rgba(143,123,255,0)');
-    ctx.fillStyle = glow;
-    ctx.fillRect(0, 0, w, h);
-
-    ctx.strokeStyle = '#141720';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    for (var gx = 36; gx < w; gx += 36) { ctx.moveTo(gx + 0.5, 0); ctx.lineTo(gx + 0.5, h); }
-    for (var gy = 36; gy < h; gy += 36) { ctx.moveTo(0, gy + 0.5); ctx.lineTo(w, gy + 0.5); }
-    ctx.stroke();
-
-    if (s.active) {
-      s.elapsed += dt;
-      if (s.elapsed >= state.prac.duration_seconds) { endSession(); return; }
-      if (s.targets.length !== Math.max(1, Math.round(p.target_count))) syncTargets(false);
-      s.targets.forEach(function (t) {
-        var speed = Math.max(1, p.target_speed);
-        var len = Math.hypot(t.vx, t.vy) || 1;
-        t.vx = (t.vx / len) * speed;
-        t.vy = (t.vy / len) * speed;
-        t.r = p.target_radius;
-        t.x += t.vx * dt;
-        t.y += t.vy * dt;
-        if (t.x < t.r + 6) { t.x = t.r + 6; t.vx = Math.abs(t.vx); }
-        if (t.x > w - t.r - 6) { t.x = w - t.r - 6; t.vx = -Math.abs(t.vx); }
-        if (t.y < t.r + 6) { t.y = t.r + 6; t.vy = Math.abs(t.vy); }
-        if (t.y > h - t.r - 6) { t.y = h - t.r - 6; t.vy = -Math.abs(t.vy); }
-      });
-      frameCounter++;
-      if (frameCounter % 8 === 0) patchLive();
-    }
-
-    var empty = document.getElementById('practiceEmpty');
-    if (empty) empty.style.display = (!s.active && s.targets.length === 0) ? '' : 'none';
-
-    var cur = s.cursor;
-    var nearest = -1;
-    var nearestDist = Infinity;
-    s.targets.forEach(function (t, i) {
-      var d = Math.hypot(t.x - cur.x, t.y - cur.y);
-      if (d < nearestDist) { nearestDist = d; nearest = i; }
-    });
-
-    s.targets.forEach(function (t, i) {
-      var hot = i === nearest && nearestDist <= Math.max(t.r * 2.6, 72);
-      if (p.show_trails) {
-        ctx.strokeStyle = '#2A2F40';
-        ctx.lineWidth = 2;
-        ctx.lineCap = 'round';
-        ctx.beginPath();
-        ctx.moveTo(t.x, t.y);
-        ctx.lineTo(t.x - t.vx * 0.12, t.y - t.vy * 0.12);
-        ctx.stroke();
-      }
-      if (hot) {
-        var haloRadius = Math.max(12, t.r * 2.4);
-        var halo = ctx.createRadialGradient(t.x, t.y, 1, t.x, t.y, haloRadius);
-        halo.addColorStop(0, 'rgba(143,123,255,0.32)');
-        halo.addColorStop(1, 'rgba(143,123,255,0)');
-        ctx.fillStyle = halo;
-        ctx.beginPath();
-        ctx.arc(t.x, t.y, haloRadius, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.fillStyle = hot ? 'rgba(143,123,255,0.28)' : 'rgba(110,139,255,0.12)';
-      ctx.beginPath();
-      ctx.arc(t.x, t.y, t.r, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = hot ? '#BFB2FF' : '#8F7BFF';
-      ctx.lineWidth = 2;
-      ctx.stroke();
-      ctx.fillStyle = '#EEF0F6';
-      ctx.beginPath();
-      ctx.arc(t.x, t.y, 3.2, 0, Math.PI * 2);
-      ctx.fill();
-      if (p.show_labels) {
-        ctx.fillStyle = '#939AAC';
-        ctx.font = '500 11px "Segoe UI", system-ui, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText('Target ' + t.id, t.x, t.y + t.r + 16);
-      }
-    });
-
-    if (s.targets.length > 0 || s.active) {
-      if (p.show_aim_radius && p.aim_radius > 0) {
-        ctx.setLineDash([4, 5]);
-        ctx.strokeStyle = 'rgba(143,123,255,0.28)';
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.arc(cur.x, cur.y, p.aim_radius, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.setLineDash([]);
-      }
-      if (p.show_crosshair) {
-        var spin = Number(p.crosshair_spin);
-        var phase = spin > 0 ? (now / 1000) * (Math.PI * 2 / spin) : 0;
-        var colour = p.crosshair_colour < COLOURS.length ? COLOURS[p.crosshair_colour][0] : '#8f7bff';
-        drawStar(ctx, cur.x, cur.y, p.crosshair_size, Math.max(1, p.crosshair_width), colour, phase);
-      }
-    }
-  }
-
-  function setupPracticeCanvas() {
-    var el = document.getElementById('practiceCanvas');
-    if (observer) { observer.disconnect(); observer = null; }
-    if (!el) {
-      canvasEl = null;
-      cctx = null;
-      if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
-      return;
-    }
-    canvasEl = el;
-    cctx = el.getContext('2d');
-    measureCanvas();
-    var cur = state.session.cursor;
-    if (!cur || cur.x < 0 || cur.y < 0 || cur.x > cssW || cur.y > cssH) {
-      state.session.cursor = { x: cssW * 0.5, y: cssH * 0.5 };
-    }
-    if (typeof ResizeObserver !== 'undefined') {
-      observer = new ResizeObserver(measureCanvas);
-      observer.observe(el.parentElement);
-    }
-    el.addEventListener('pointermove', function (e) {
-      var r = el.getBoundingClientRect();
-      state.session.cursor = { x: e.clientX - r.left, y: e.clientY - r.top };
-    });
-    el.addEventListener('pointerdown', function (e) {
-      var r = el.getBoundingClientRect();
-      var x = e.clientX - r.left;
-      var y = e.clientY - r.top;
-      var s = state.session;
-      s.cursor = { x: x, y: y };
-      if (!s.active) return;
-      var hit = -1;
-      s.targets.forEach(function (t, i) { if (Math.hypot(t.x - x, t.y - y) <= t.r) hit = i; });
-      if (hit >= 0) {
-        s.hits++;
-        s.streak++;
-        s.best = Math.max(s.best, s.streak);
-        s.targets[hit] = makeTarget();
-        state.statusLine = { text: 'Hit \u2014 nice shot.', tone: 1 };
-      } else {
-        s.misses++;
-        s.streak = 0;
-        state.statusLine = { text: 'Miss \u2014 keep going.', tone: 0 };
-      }
-      refreshStatus();
-      patchLive();
-    });
-    lastFrame = 0;
-    if (!rafId) rafId = requestAnimationFrame(drawPractice);
   }
 
   // ------------------------------------------------------------------ settings + profiles actions
@@ -1340,30 +999,21 @@
   function saveAssist() {
     state.dirty.assist = false;
     report('Assist settings saved and applied', 1);
-    refreshSticky('assist');
-  }
-  function savePractice() {
-    state.dirty.practice = false;
-    report('Practice settings saved', 1);
-    refreshSticky('practice');
+    refreshSticky();
   }
 
-  function askDefaults(kind) {
-    var assist = kind === 'assist';
+  function askDefaults() {
     openDialog({
-      title: assist ? 'Restore assist defaults?' : 'Restore practice defaults?',
-      message: assist ? 'Every assist setting returns to its built-in default. Current edits are replaced.'
-        : 'Every practice setting returns to its built-in default. Current edits are replaced.',
+      title: 'Restore assist defaults?',
+      message: 'Every assist setting returns to its built-in default. Current edits are replaced.',
       confirmLabel: 'Restore defaults',
-      danger: state.dirty[kind],
+      danger: state.dirty.assist,
       onConfirm: function () {
-        if (assist) state.det = Object.assign({}, DET_DEFAULTS);
-        else state.prac = Object.assign({}, PRAC_DEFAULTS);
-        state.dirty[kind] = true;
-        report(assist ? 'Assist settings restored to defaults. Save to keep them.'
-          : 'Practice settings restored to defaults. Save to keep them.', 2);
+        state.det = Object.assign({}, DET_DEFAULTS);
+        state.dirty.assist = true;
+        report('Assist settings restored to defaults. Save to keep them.', 2);
         rerenderPage();
-        refreshSticky(kind);
+        refreshSticky();
       }
     });
   }
@@ -1388,10 +1038,10 @@
     }
   }
 
-  function selectProfile(kind, name) {
-    state.selected[kind] = name;
-    state.names[kind] = name;
-    if (kind === 'assist') state.gameInput = state.games.assist[name] || '';
+  function selectProfile(name) {
+    state.selected = name;
+    state.names.assist = name;
+    state.gameInput = state.games[name] || '';
     rerenderPage();
   }
 
@@ -1408,41 +1058,39 @@
     return true;
   }
 
-  function profileSave(kind) {
-    var name = String(state.names[kind] || '').trim();
+  function profileSave() {
+    var name = String(state.names.assist || '').trim();
     if (!validProfileName(name)) return;
-    if (state.profiles[kind].indexOf(name) < 0) state.profiles[kind].push(name);
-    state.selected[kind] = name;
-    state.names[kind] = name;
-    if (kind === 'assist') state.games.assist[name] = sanitizeProcess(state.gameInput);
-    report(kind === 'assist' ? 'Assist profile saved' : 'Practice profile saved', 1);
+    if (state.profiles.indexOf(name) < 0) state.profiles.push(name);
+    state.selected = name;
+    state.names.assist = name;
+    state.games[name] = sanitizeProcess(state.gameInput);
+    report('Assist profile saved', 1);
     rerenderPage();
   }
 
   function profileBind() {
-    var sel = state.selected.assist;
+    var sel = state.selected;
     if (!sel) { report('Select an assist profile first', 2); return; }
     var process = sanitizeProcess(state.gameInput);
     state.gameInput = process;
-    state.games.assist[sel] = process;
+    state.games[sel] = process;
     report(process ? '"' + sel + '" is now bound to ' + process : 'Game binding cleared for "' + sel + '"', 1);
     rerenderPage();
   }
 
-  function profileLoad(kind) {
-    var sel = state.selected[kind];
+  function profileLoad() {
+    var sel = state.selected;
     if (!sel) { report('Select a profile first', 2); return; }
-    var label = kind === 'assist' ? 'assist' : 'practice';
     var apply = function () {
-      state.dirty[kind] = false;
-      report(kind === 'assist' ? 'Assist profile loaded'
-        : 'Practice profile loaded. Save settings to make it the default.', 1);
-      refreshSticky(kind);
+      state.dirty.assist = false;
+      report('Assist profile loaded', 1);
+      refreshSticky();
     };
-    if (state.dirty[kind]) {
+    if (state.dirty.assist) {
       openDialog({
         title: 'Discard unsaved changes?',
-        message: 'Your edited ' + label + ' settings have not been saved. Loading "' + sel + '" replaces them.',
+        message: 'Your edited assist settings have not been saved. Loading "' + sel + '" replaces them.',
         confirmLabel: 'Load profile',
         danger: true,
         onConfirm: apply
@@ -1452,56 +1100,41 @@
     }
   }
 
-  function profileRename(kind) {
-    var sel = state.selected[kind];
+  function profileRename() {
+    var sel = state.selected;
     if (!sel) { report('Select a profile to rename', 2); return; }
-    var name = String(state.names[kind] || '').trim();
+    var name = String(state.names.assist || '').trim();
     if (!validProfileName(name)) return;
     if (name === sel) { report('Enter a different name to rename the profile', 2); return; }
-    if (state.profiles[kind].indexOf(name) >= 0) { report('A profile with that name already exists', 2); return; }
-    var list = state.profiles[kind];
+    if (state.profiles.indexOf(name) >= 0) { report('A profile with that name already exists', 2); return; }
+    var list = state.profiles;
     list[list.indexOf(sel)] = name;
-    if (kind === 'assist' && state.games.assist[sel] !== undefined) {
-      state.games.assist[name] = state.games.assist[sel];
-      delete state.games.assist[sel];
+    if (state.games[sel] !== undefined) {
+      state.games[name] = state.games[sel];
+      delete state.games[sel];
     }
-    state.selected[kind] = name;
-    state.names[kind] = name;
-    report(kind === 'assist' ? 'Assist profile renamed' : 'Practice profile renamed', 1);
+    state.selected = name;
+    state.names.assist = name;
+    report('Assist profile renamed', 1);
     rerenderPage();
   }
 
-  function profileDelete(kind) {
-    var sel = state.selected[kind];
+  function profileDelete() {
+    var sel = state.selected;
     if (!sel) return;
     openDialog({
       title: 'Delete profile?',
-      message: '"' + sel + '" will be removed from the ' + (kind === 'assist' ? 'assist' : 'practice') + ' profiles folder. This cannot be undone.',
+      message: '"' + sel + '" will be removed from the assist profiles folder. This cannot be undone.',
       confirmLabel: 'Delete profile',
       danger: true,
       onConfirm: function () {
-        state.profiles[kind] = state.profiles[kind].filter(function (n) { return n !== sel; });
-        if (kind === 'assist') delete state.games.assist[sel];
-        if (state.selected[kind] === sel) { state.selected[kind] = null; state.names[kind] = ''; }
-        report(kind === 'assist' ? 'Assist profile deleted' : 'Practice profile deleted', 1);
+        state.profiles = state.profiles.filter(function (n) { return n !== sel; });
+        delete state.games[sel];
+        if (state.selected === sel) { state.selected = null; state.names.assist = ''; }
+        report('Assist profile deleted', 1);
         rerenderPage();
       }
     });
-  }
-
-  function profileDuplicate(kind) {
-    var sel = state.selected[kind];
-    var dest = String(state.names[kind] || '').trim();
-    if (!sel || !dest || dest === sel) {
-      report('Select a profile and enter a different name for its copy', 2);
-      return;
-    }
-    if (!validProfileName(dest)) return;
-    if (state.profiles[kind].indexOf(dest) >= 0) { report('A profile with that name already exists', 2); return; }
-    state.profiles[kind].push(dest);
-    state.selected[kind] = dest;
-    report('Practice profile duplicated', 1);
-    rerenderPage();
   }
 
   // ------------------------------------------------------------------ actions
@@ -1512,25 +1145,20 @@
     'assist-stop': function () { stopAssist(); },
     'calibrate': function () { toggleCalibration(); },
     'bind-profile': function () { profileBind(); },
-    'start-practice': function () { startPractice(); },
-    'stop-practice': function () { stopPractice(); },
     'save-assist': function () { saveAssist(); },
-    'save-practice': function () { savePractice(); },
-    'defaults-assist': function () { askDefaults('assist'); },
-    'defaults-practice': function () { askDefaults('practice'); },
+    'defaults-assist': function () { askDefaults(); },
     'run-diagnostics': function () { runDiagnostics(); },
     'copy-report': function () { copyReport(); },
-    'select-profile': function (el) { selectProfile(el.dataset.kind, el.dataset.name); },
-    'save-profile': function (el) { profileSave(el.dataset.kind); },
-    'load-profile': function (el) { profileLoad(el.dataset.kind); },
-    'rename-profile': function (el) { profileRename(el.dataset.kind); },
-    'delete-profile': function (el) { profileDelete(el.dataset.kind); },
-    'duplicate-profile': function (el) { profileDuplicate(el.dataset.kind); },
+    'select-profile': function (el) { selectProfile(el.dataset.name); },
+    'save-profile': function () { profileSave(); },
+    'load-profile': function () { profileLoad(); },
+    'rename-profile': function () { profileRename(); },
+    'delete-profile': function () { profileDelete(); },
     'clear-activity': function () {
       state.activity = [];
       state.unread = 0;
       renderLayer();
-      patchActivityLists();
+      refreshStatus();
     },
     'close-panel': function () { closePanel(); },
     'dialog-cancel': function () { closeDialog(); },
@@ -1558,6 +1186,7 @@
 
   function init() {
     renderAll(false);
+    loadBackdrop();
 
     var search = $('#search');
     if (search) {
@@ -1578,19 +1207,24 @@
 
     var bellBtn = $('#bellBtn');
     if (bellBtn) bellBtn.addEventListener('click', function (e) { e.stopPropagation(); togglePanel(); });
-    var barStatus = $('#barStatus');
-    if (barStatus) barStatus.addEventListener('click', function () { go('assist'); });
+    var gearBtn = $('#gearBtn');
+    if (gearBtn) gearBtn.addEventListener('click', function () { go('assist-settings'); });
+    var statusLine = $('#statusLine');
+    if (statusLine) statusLine.addEventListener('click', function () { go('assist'); });
+    var closeBtn = $('#closeBtn');
+    if (closeBtn) closeBtn.addEventListener('click', function () { setClosed(true); });
+    var reopenBtn = $('#reopenBtn');
+    if (reopenBtn) reopenBtn.addEventListener('click', function () { setClosed(false); });
 
     document.addEventListener('keydown', function (e) {
       if (e.key !== 'Escape') return;
       if (state.popup) { closePopup(); return; }
       if (state.dialog) { closeDialog(); return; }
       if (state.notificationsOpen) { closePanel(); return; }
+      if (state.closed) { setClosed(false); return; }
     });
 
-    window.addEventListener('resize', measureCanvas);
     refreshStatus();
-    patchLive();
     patchTelemetry();
   }
 
