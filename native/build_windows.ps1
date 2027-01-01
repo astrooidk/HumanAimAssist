@@ -68,8 +68,6 @@ Copy-Item $ortDll (Join-Path $stage "onnxruntime.dll") -Force
 Copy-Item $exportedModel (Join-Path $stage "models/sunxds_0.8.0.onnx") -Force
 Copy-Item "native/config.ini" (Join-Path $stage "config.ini") -Force
 Copy-Item "native/assist.ini" (Join-Path $stage "assist.ini") -Force
-Copy-Item "native/assets/netanyahu.jpg" (Join-Path $stage "assets/netanyahu.jpg") -Force
-Copy-Item "native/assets/IMAGE-LICENSE.txt" (Join-Path $stage "assets/IMAGE-LICENSE.txt") -Force
 Copy-Item "native/assets/ONNXRUNTIME-LICENSE.txt" (Join-Path $stage "assets/ONNXRUNTIME-LICENSE.txt") -Force
 Copy-Item "README.txt" (Join-Path $stage "README.txt") -Force
 

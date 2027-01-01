@@ -1,8 +1,8 @@
-Aim Trainer (native C++20)
-==========================
+Jewware (native C++20)
+======================
 
-Aim Trainer is a native Windows application for model-backed screen detection
-and cursor assistance, with a separate local click-practice range. It uses the
+Jewware is a native Windows application for model-backed screen detection and
+cursor assistance, with a separate local click-practice range. It uses the
 supplied detector through CPU ONNX Runtime and ordinary Windows screen capture.
 
 Detection starts only when you choose Start assistance. The transparent overlay
@@ -10,15 +10,18 @@ makes detections and the selected target visible. Cursor movement is enabled
 only while you hold the configured activation key; releasing it stops movement
 immediately. Use Stop or the configured pause key to interrupt assistance
 manually. The application does not click or shoot automatically, use
-hardware-specific input, or bypass anti-cheat systems. Use it only where
-screen capture and cursor assistance are authorized.
+hardware-specific input, or bypass anti-cheat systems. Use it only where screen
+capture and cursor assistance are authorized.
 
-Startup
--------
-The launch screen features a credited Benjamin Netanyahu portrait and a
-synthesized rendition of the traditional public-domain melody "Hava Nagila."
-Choose Mute Hava Nagila or skip the intro at any time. The detector and cursor
-assistance remain off until you explicitly start them.
+Interface
+---------
+Jewware opens straight into the main window. A narrow icon rail switches between
+Assistance, Practice and Diagnostics; the sidebar lists the pages of the active
+section and shows live detection state. The top bar holds breadcrumbs, page
+search, the activity feed and the current detection status. Settings pages keep
+their changes in a sticky bar with an explicit save, so nothing is written to
+disk until you choose Save. A confirmation step protects unsaved edits, profile
+deletion and restoring defaults.
 
 Download and run
 ----------------
@@ -54,9 +57,14 @@ Features
 Data and project layout
 -----------------------
 - native/ ................ Native C++20 application, runtime, tests and CMake build.
+- native/src/ui.hpp ...... Presentation layer interface: tokens, canvas, components.
+- native/src/ui_theme.cpp  Theme, GDI+ canvas, icon set and interaction state.
+- native/src/ui_widgets.cpp Component library: buttons, switches, sliders, fields,
+                           dropdowns, cards, scroll areas, tooltips.
+- native/src/win_main.cpp  Jewware window, pages and window procedures.
 - native/assist.ini ...... Model detection and cursor-assistance defaults.
 - native/config.ini ...... Local click-practice defaults.
-- native/assets/ ......... Startup portrait and third-party license notices.
+- native/assets/ ......... Third-party license notices.
 - native/build_windows.ps1 Windows export, build, test and packaging script.
 - build_exe.bat .......... Local Windows build entry point.
 - .github/workflows/build-app-exe.yml

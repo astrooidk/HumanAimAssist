@@ -25,10 +25,11 @@ if(WIN32)
   find_library(ONNXRUNTIME_LIBRARY onnxruntime
     HINTS "${ONNXRUNTIME_ROOT}/lib" REQUIRED)
 
-  add_executable(AimTrainer WIN32 src/win_main.cpp src/win_runtime.cpp)
+  add_executable(AimTrainer WIN32 src/win_main.cpp src/win_runtime.cpp
+    src/ui_theme.cpp src/ui_widgets.cpp)
   target_include_directories(AimTrainer PRIVATE "${ONNXRUNTIME_INCLUDE_DIR}")
   target_link_libraries(AimTrainer PRIVATE aimtrainer_core "${ONNXRUNTIME_LIBRARY}"
-    comctl32 comdlg32 ole32 windowscodecs winmm)
+    comdlg32 gdiplus)
   target_compile_definitions(AimTrainer PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
   if(MSVC)
     target_compile_options(AimTrainer PRIVATE /W4 /permissive- /utf-8)
