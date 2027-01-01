@@ -51,8 +51,8 @@
   ];
 
   var BACKGROUND_CANDIDATES = [
-    'web/background.gif', 'web/background.webp', 'web/background.jpg', 'web/background.jpeg', 'web/background.png',
-    'background.gif', 'background.webp', 'background.jpg', 'background.jpeg', 'background.png'
+    'web/background.jpg', 'background.jpg', 'web/background.gif', 'web/background.webp', 'web/background.png',
+    'background.gif', 'background.webp', 'background.png'
   ];
 
   var FONTS = ['Poppins', 'Rajdhani', 'Bebas Neue', 'Orbitron', 'Space Grotesk', 'Playfair Display', 'Cinzel', 'Creepster', 'Pacifico', 'JetBrains Mono', 'Russo One'];
@@ -63,7 +63,6 @@
     search: '',
     closed: false,
     bg: { blur: 0, brightness: 100, dim: 0, zoom: 100 },
-    bgName: '',
     ui: { font: 'Poppins' },
     det: Object.assign({}, DET_DEFAULTS),
     dirty: { assist: false },
@@ -135,11 +134,6 @@
   // ------------------------------------------------------------------ backdrop
 
   var BG_STORAGE = 'grief.background';
-  var BG_IMAGE_STORAGE = 'grief.backgroundImage';
-
-  function backgroundLabel() {
-    return state.bgName || 'Built-in backdrop';
-  }
 
   function applyBackground() {
     var root = document.documentElement;
@@ -155,53 +149,36 @@
     } catch (err) { /* storage may be unavailable */ }
   }
 
-  function setBackgroundImage(src, name, persist) {
+  function setBackgroundImage(src) {
     var image = $('#backdropImage');
     var backdrop = $('#backdrop');
     if (!image || !backdrop) return;
     if (src) {
       image.style.backgroundImage = 'url("' + src + '")';
       backdrop.classList.add('has-image');
-      state.bgName = name || 'Custom image';
-      if (persist) {
-        try { localStorage.setItem(BG_IMAGE_STORAGE, src); }
-        catch (err) { toast('This image is too large to remember after a reload; it stays for this session.', 2); }
-      }
     } else {
       image.style.backgroundImage = '';
       backdrop.classList.remove('has-image');
-      state.bgName = '';
-      if (persist) {
-        try { localStorage.removeItem(BG_IMAGE_STORAGE); } catch (err) { /* ignore */ }
-      }
     }
-    var label = $('#bgName');
-    if (label) label.textContent = backgroundLabel();
   }
 
   function loadBackdrop() {
-    var stored = null;
-    try { stored = localStorage.getItem(BG_IMAGE_STORAGE); } catch (err) { stored = null; }
-    if (stored) {
-      setBackgroundImage(stored, 'Custom image', false);
-      return;
-    }
     var index = 0;
-    var passes = 2;
+    var passes = 3;
     function next() {
       if (index >= BACKGROUND_CANDIDATES.length) {
         passes--;
         if (passes > 0) {
           index = 0;
-          setTimeout(next, 900);
+          setTimeout(next, 800);
           return;
         }
-        setBackgroundImage('', '', false);
+        setBackgroundImage('');
         return;
       }
       var src = BACKGROUND_CANDIDATES[index++];
       var img = new Image();
-      img.onload = function () { setBackgroundImage(src, src.split('/').pop(), false); };
+      img.onload = function () { setBackgroundImage(src); };
       img.onerror = next;
       img.src = src;
     }
@@ -736,28 +713,11 @@
     });
   }
 
-  function bindBackgroundFile(root) {
-    var bgFile = $('#bgFile', root);
-    if (!bgFile) return;
-    bgFile.addEventListener('change', function () {
-      var file = bgFile.files && bgFile.files[0];
-      if (!file) return;
-      var reader = new FileReader();
-      reader.onload = function () {
-        setBackgroundImage(String(reader.result), file.name, true);
-        toast('Background changed to ' + file.name, 1);
-      };
-      reader.onerror = function () { toast('That image could not be read', 3); };
-      reader.readAsDataURL(file);
-    });
-  }
-
   function bindPage(root) {
     bindSliders(root);
     bindToggles(root);
     bindCombos(root);
     bindTextInputs(root);
-    bindBackgroundFile(root);
   }
 
   // ------------------------------------------------------------------ navigation
@@ -967,16 +927,12 @@
       pickRow('ui.font', 'Interface font', comboText('ui.font')) +
       '<p class="note">' + esc(FONTS.length + ' fonts are ready to use. Poppins is the default; the choice is saved on this device.') + '</p>');
 
-    right += card('monitor', 'Background', 'The image behind the interface. Adjust its blur and tone; it stays on this device.',
-      '<div class="row"><span class="lbl">Image</span>' +
-      '<button class="pick" type="button" data-action="pick-background"><span id="bgName">' + esc(backgroundLabel()) + '</span></button></div>' +
-      '<input type="file" id="bgFile" accept="image/png,image/jpeg,image/gif,image/webp,image/bmp" hidden>' +
+    right += card('monitor', 'Background', 'Fine-tune how the fixed Grief background sits behind the interface.',
       sliderHtml(spec('bg.blur', 'Blur', 0, 30, { unit: ' px' })) +
       sliderHtml(spec('bg.brightness', 'Brightness', 40, 140, { unit: '%' })) +
       sliderHtml(spec('bg.dim', 'Dim', 0, 80, { unit: '%' })) +
       sliderHtml(spec('bg.zoom', 'Zoom', 100, 160, { unit: '%' })) +
-      '<div class="actions-row"><button class="btn" type="button" data-action="clear-background">Use built-in backdrop</button></div>' +
-      '<p class="note">Choose a PNG, JPG, GIF or WebP from this device. The built-in backdrop is used until an image is chosen.</p>');
+      '<p class="note">Blur, brightness, dim and zoom are saved on this device. The background image itself stays the same.</p>');
 
     right += card('target', 'Target selection', 'Which detection is chosen and held.',
       sliderHtml(spec('det.confidence_percent', 'Model confidence', 1, 99, { unit: '%' })) +
@@ -1361,18 +1317,6 @@
       state.unread = 0;
       renderLayer();
       refreshStatus();
-    },
-    'pick-background': function () {
-      var input = $('#bgFile');
-      if (input) {
-        input.value = '';
-        input.click();
-      }
-    },
-    'clear-background': function () {
-      setBackgroundImage('', '', true);
-      loadBackdrop();
-      toast('Using the built-in backdrop', 0);
     },
     'close-panel': function () { closePanel(); },
     'dialog-cancel': function () { closeDialog(); },

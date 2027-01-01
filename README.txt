@@ -43,12 +43,11 @@ comes to the front; unsaved edits are never discarded silently.
 
 Interface
 ---------
-Grief opens straight into a smoky glass main window over a background image.
-The sidebar lists the pages (Aimbot, Settings, Profiles, Diagnostics), holds
-page search, the activity feed and the live detection state. The background can
-be any image or animated GIF: choose one in Settings > Background or place a
-file named background beside AimTrainer.exe; blur, brightness, dim and zoom are
-adjustable and saved with your settings. Detection boxes are a single rainbow
+Grief opens straight into a smoky glass main window over its fixed Grief
+background image. The sidebar lists the pages (Aimbot, Settings, Profiles,
+Diagnostics), holds page search, the activity feed and the live detection
+state. Blur, brightness, dim and zoom for the background are adjustable in
+Settings and saved with your settings. Detection boxes are a single rainbow
 outline per detected thing and carry no text.
 
 The pages are Aimbot (state, activation, prediction, telemetry, FOV and
@@ -98,7 +97,8 @@ Features
   telemetry on the Aimbot page.
 - Assist settings and named profiles, saved separately from the diagnostics
   settings file, with optional automatic switching by bound foreground game.
-- Background image/GIF support with blur, brightness, dim and zoom controls.
+- Background tuning (blur, brightness, dim and zoom) over the bundled Grief
+  background image and a choice of interface fonts.
 - Diagnostics for settings and storage plus model loading and inference.
 - The Windows smoke test renders every page, verifies the pages are non-blank
   and visually distinct, and writes BMP screenshots for the CI artifact.

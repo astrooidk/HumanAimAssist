@@ -1310,25 +1310,17 @@ bool upload_background_frame(ID3D11Device* device, const std::vector<std::uint8_
 
 std::filesystem::path detect_background_file(const App& app) {
     std::error_code ec;
-    if (!app.detection_settings.background_image.empty()) {
-        const auto chosen = app.base_directory / std::filesystem::path(app.detection_settings.background_image);
-        if (std::filesystem::is_regular_file(chosen, ec) && !ec) return chosen;
-        ec.clear();
-    }
-    const wchar_t* names[] = {L"background.gif", L"background.png", L"background.jpg", L"background.jpeg",
+    const wchar_t* names[] = {L"background.jpg", L"background.jpeg", L"background.png", L"background.gif",
                               L"background.bmp", L"background.webp"};
     for (const auto* name : names) {
         const auto candidate = app.base_directory / name;
         if (std::filesystem::is_regular_file(candidate, ec) && !ec) return candidate;
         ec.clear();
+        const auto asset = app.base_directory / L"assets" / name;
+        if (std::filesystem::is_regular_file(asset, ec) && !ec) return asset;
+        ec.clear();
     }
     return {};
-}
-
-std::string background_label(const App& app) {
-    const auto file = detect_background_file(app);
-    if (!file.empty()) return path_to_utf8(file.filename());
-    return "Built-in backdrop";
 }
 
 void ui_load_background(App& app) {
@@ -1377,44 +1369,6 @@ void ui_load_background(App& app) {
         g_ui.bg_builtin = true;
         g_ui.bg_name = "Built-in backdrop";
     }
-}
-
-bool choose_background_image(App& app) {
-    wchar_t file[MAX_PATH]{};
-    OPENFILENAMEW dialog{};
-    dialog.lStructSize = sizeof(dialog);
-    dialog.hwndOwner = app.window;
-    dialog.lpstrFilter = L"Images\0*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp\0All files\0*.*\0";
-    dialog.lpstrFile = file;
-    dialog.nMaxFile = MAX_PATH;
-    dialog.lpstrTitle = L"Choose a background image";
-    dialog.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
-    if (!GetOpenFileNameW(&dialog)) return false;
-    const std::filesystem::path source(file);
-    std::string extension = source.extension().string();
-    std::transform(extension.begin(), extension.end(), extension.begin(), [](unsigned char ch) {
-        return static_cast<char>(std::tolower(ch));
-    });
-    bool valid_ext = extension.size() >= 2 && extension.size() <= 6 && extension.front() == '.';
-    if (valid_ext) {
-        for (std::size_t i = 1; i < extension.size(); ++i) {
-            if (!std::isalnum(static_cast<unsigned char>(extension[i]))) { valid_ext = false; break; }
-        }
-    }
-    if (!valid_ext) extension = ".png";
-    const std::filesystem::path target = app.base_directory / (L"background_custom" + std::wstring(extension.begin(), extension.end()));
-    std::error_code ec;
-    std::filesystem::copy_file(source, target, std::filesystem::copy_options::overwrite_existing, ec);
-    if (ec) {
-        report(app, "Could not copy the background image: " + ec.message(), 3);
-        return false;
-    }
-    app.detection_settings.background_image = path_to_utf8(target.filename());
-    mark_assist_dirty(app);
-    apply_assist_settings(app);
-    ui_load_background(app);
-    report(app, "Background image set to " + path_to_utf8(source.filename()), 1);
-    return true;
 }
 
 const BgFrame* ui_background_frame() {
@@ -2458,16 +2412,7 @@ void draw_settings_page(App& app, PageCanvas& pc, float left_x, float& left_y, f
     {
         float y = right_y;
         float cy = card_begin(pc, right_x, y, col_w, UiIcon::Monitor, "Background",
-                              "The image behind the interface. Choose any image or GIF and adjust its blur and tone.");
-        const float tear = sc(34.0F);
-        const std::string label = background_label(app);
-        draw_text(pc.dl, g_ui.medium, 12.0F, ImVec2(right_x + padx + sc(2.0F), cy + sc(9.0F)), c_white(0.5F), "Image");
-        const std::string shown = label.size() > 28 ? label.substr(0, 25) + "..." : label;
-        if (ui_button_at(pc, right_x + padx + inner_w - sc(200.0F), cy, sc(200.0F), tear, "set_bg_choose", shown.c_str(),
-                         0, true, UiIcon::Folder)) {
-            choose_background_image(app);
-        }
-        cy += tear + sc(6.0F);
+                              "Fine-tune how the fixed Grief background sits behind the interface.");
         double blur = settings.background_blur;
         if (ui_slider(pc, right_x + padx, cy, inner_w, "set_bg_blur", "Blur", blur, 0.0, 30.0, 1.0, 0, " px", "", true)) {
             settings.background_blur = blur;
@@ -2489,17 +2434,9 @@ void draw_settings_page(App& app, PageCanvas& pc, float left_x, float& left_y, f
             settings.background_zoom = zoom / 100.0;
             mark_assist_dirty(app);
         }
-        if (ui_button_row_item(pc, right_x + padx, cy, inner_w, "set_bg_builtin", "Use built-in backdrop", 0, true,
-                               UiIcon::Refresh)) {
-            settings.background_image.clear();
-            mark_assist_dirty(app);
-            apply_assist_settings(app);
-            ui_load_background(app);
-            report(app, "Using the built-in backdrop", 0);
-        }
         cy += sc(6.0F);
         ui_wrapped_text(pc, right_x + padx, cy, inner_w,
-                        "Choose a PNG, JPG, GIF or WebP from this device. A file named background placed beside AimTrainer.exe is used automatically until one is chosen.",
+                        "The background image stays the same; blur, brightness, dim and zoom are saved with your settings.",
                         11.5F, c_white(0.42F));
         card_end(pc, right_x, y, col_w, cy);
         right_y = cy + sc(17.0F) + sc(14.0F);
