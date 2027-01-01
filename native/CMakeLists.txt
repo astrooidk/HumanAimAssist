@@ -33,6 +33,7 @@ if(WIN32)
   target_compile_definitions(AimTrainer PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
   if(MSVC)
     target_compile_options(AimTrainer PRIVATE /W4 /permissive- /utf-8)
+    target_link_options(AimTrainer PRIVATE "/MANIFESTUAC:level='requireAdministrator' uiAccess='false'")
   endif()
 endif()
 

@@ -114,6 +114,6 @@ jobs:
             ## Download
             **AimTrainer.zip** includes the native C++20 Windows application, CPU ONNX Runtime, the exported screen-detection model, default settings and usage notes.
 
-            Start detection manually. Cursor movement is visible and only runs while the configured activation key is held; releasing it, pressing the pause key, or choosing Stop interrupts assistance. There is no automatic shooting, hardware-specific input or anti-cheat bypass. Use the feature only in environments where it is authorized.
+            Start detection manually. Windows requests administrator permission when the application starts. Cursor movement is visible and only runs while the configured activation key is held; releasing it, pressing the pause key, or choosing Stop interrupts assistance. There is no automatic shooting, hardware-specific input or anti-cheat bypass. Use the feature only in environments where it is authorized.
 
             Verify the executable with the included SHA-256 file.

@@ -59,6 +59,10 @@ if ($LASTEXITCODE -ne 0) { throw "The C++ regression tests failed." }
 
 $builtExe = Join-Path $buildDirectory "Release/AimTrainer.exe"
 if (-not (Test-Path $builtExe -PathType Leaf)) { throw "The AimTrainer.exe target was not produced." }
+$manifestText = [System.Text.Encoding]::ASCII.GetString([System.IO.File]::ReadAllBytes($builtExe))
+if ($manifestText -notmatch 'requireAdministrator') {
+    throw "The AimTrainer.exe manifest does not request administrator rights."
+}
 if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
 New-Item -ItemType Directory -Force -Path $stage | Out-Null
 New-Item -ItemType Directory -Force -Path (Join-Path $stage "models") | Out-Null

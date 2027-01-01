@@ -58,10 +58,13 @@ target selection, cursor response, keys, overlay and crosshair), Assist profiles
 Download and run
 ----------------
 Download AimTrainer.zip from the GitHub Releases page, extract the complete
-archive, and run AimTrainer.exe. Keep the included onnxruntime.dll, models
-folder, assets folder, config.ini and assist.ini together beside it. The
-application creates missing settings files with built-in defaults. Assist
-profiles and diagnostics.log are stored beside the EXE.
+archive, and run AimTrainer.exe. Windows asks for administrator permission when
+it starts (AimTrainer.exe is built with a requireAdministrator manifest), so
+cursor input and screen capture work with elevated games and launchers. Keep
+the included onnxruntime.dll, models folder, assets folder, config.ini and
+assist.ini together beside it. The application creates missing settings files
+with built-in defaults. Assist profiles and diagnostics.log are stored beside
+the EXE.
 
 Build and test (Windows)
 ------------------------
