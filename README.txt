@@ -2,8 +2,8 @@ Jewware (native C++20)
 ======================
 
 Jewware is a native Windows application for model-backed screen detection and
-cursor assistance, with a separate local click-practice range. It uses the
-supplied detector through CPU ONNX Runtime and ordinary Windows screen capture.
+cursor assistance. It uses the supplied detector through CPU ONNX Runtime and
+ordinary Windows screen capture.
 
 Detection starts only when you choose Start assistance. The transparent overlay
 makes detections and the selected target visible. Cursor movement is enabled
@@ -16,12 +16,16 @@ capture and cursor assistance are authorized.
 Interface
 ---------
 Jewware opens straight into the main window. A narrow icon rail switches between
-Assistance, Practice and Diagnostics; the sidebar lists the pages of the active
-section and shows live detection state. The top bar holds breadcrumbs, page
-search, the activity feed and the current detection status. Settings pages keep
-their changes in a sticky bar with an explicit save, so nothing is written to
-disk until you choose Save. A confirmation step protects unsaved edits, profile
+Assistance and Diagnostics; the sidebar lists the pages of each section and
+shows live detection state. The top bar holds breadcrumbs, page search, the
+activity feed and the current detection status. The Assist settings page keeps
+its changes in a sticky bar with an explicit save, so nothing is written to disk
+until you choose Save. A confirmation step protects unsaved edits, profile
 deletion and restoring defaults.
+
+The pages are Assist (live state and telemetry), Assist settings (capture region,
+target selection, cursor response, keys, overlay and crosshair), Assist profiles
+(named presets) and Diagnostics (local checks and model inference).
 
 Download and run
 ----------------
@@ -29,7 +33,7 @@ Download AimTrainer.zip from the GitHub Releases page, extract the complete
 archive, and run AimTrainer.exe. Keep the included onnxruntime.dll, models
 folder, assets folder, config.ini and assist.ini together beside it. The
 application creates missing settings files with built-in defaults. Assist
-profiles, practice profiles and diagnostics.log are stored beside the EXE.
+profiles and diagnostics.log are stored beside the EXE.
 
 Build and test (Windows)
 ------------------------
@@ -50,9 +54,15 @@ Features
   capture border, selected-target and prediction lines, radius ring and crosshair.
 - Hold-gated relative cursor assistance with sensitivity, smoothing, prediction,
   activation-key configuration, pause and Stop controls.
-- Assist settings and named profiles, kept separate from local practice settings.
-- Local moving-target practice with hits, misses, accuracy, streaks and profiles.
-- Diagnostics for local settings and storage plus model loading and inference.
+- Assist settings and named profiles, saved separately from the diagnostics
+  settings file.
+- Diagnostics for settings and storage plus model loading and inference.
+
+Web preview
+-----------
+index.html at the repository root is a browser preview of the interface, with
+its styles and script in web/. Open it through the app's Run button, or serve
+the repository root with any static file server.
 
 Data and project layout
 -----------------------
@@ -63,7 +73,7 @@ Data and project layout
                            dropdowns, cards, scroll areas, tooltips.
 - native/src/win_main.cpp  Jewware window, pages and window procedures.
 - native/assist.ini ...... Model detection and cursor-assistance defaults.
-- native/config.ini ...... Local click-practice defaults.
+- native/config.ini ...... Settings file created and checked by diagnostics.
 - native/assets/ ......... Third-party license notices.
 - native/build_windows.ps1 Windows export, build, test and packaging script.
 - build_exe.bat .......... Local Windows build entry point.

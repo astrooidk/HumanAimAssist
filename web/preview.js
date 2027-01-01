@@ -21,14 +21,10 @@
     { id: 'assist', group: 'assistance', icon: 'assist', label: 'Assist', title: 'Assist', desc: 'Live status for model-backed screen detection and hold-gated cursor assistance.' },
     { id: 'assist-settings', group: 'assistance', icon: 'sliders', label: 'Assist settings', title: 'Assist settings', desc: 'Capture region, target selection, cursor response and overlay.' },
     { id: 'assist-profiles', group: 'assistance', icon: 'layers', label: 'Assist profiles', title: 'Assist profiles', desc: 'Named presets for capture, targeting and overlay settings.' },
-    { id: 'dashboard', group: 'practice', icon: 'dashboard', label: 'Dashboard', title: 'Dashboard', desc: 'Your session at a glance, with a direct way back into the range.' },
-    { id: 'practice', group: 'practice', icon: 'target', label: 'Practice range', title: 'Practice range', desc: 'Warm up against moving targets with your normal mouse.' },
-    { id: 'practice-settings', group: 'practice', icon: 'sliders', label: 'Practice settings', title: 'Practice settings', desc: 'Targets, session length, render cap and crosshair appearance.' },
-    { id: 'practice-profiles', group: 'practice', icon: 'layers', label: 'Practice profiles', title: 'Practice profiles', desc: 'Named presets for the local practice range.' },
     { id: 'diagnostics', group: 'system', icon: 'pulse', label: 'Diagnostics', title: 'Diagnostics', desc: 'Check settings, profiles, scoring and CPU inference.' }
   ];
-  var GROUPS = { assistance: 'Assistance', practice: 'Practice', system: 'System' };
-  var GROUP_ORDER = ['assistance', 'practice', 'system'];
+  var GROUPS = { assistance: 'Assistance', system: 'System' };
+  var GROUP_ORDER = ['assistance', 'system'];
 
   var KEYS = ['Right mouse', 'Left mouse', 'Middle mouse', 'Mouse 4', 'Mouse 5', 'F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F8', 'F9', 'F10', 'F11', 'F12', 'Space', 'Shift', 'Ctrl', 'Alt', 'Escape'];
   var COLOURS = [['#45c3ff', 'Sky blue'], ['#b58aff', 'Violet'], ['#65e6b4', 'Mint'], ['#f2f6ff', 'White'], ['#ffbd69', 'Amber']];
@@ -434,6 +430,14 @@
       var frac = s.active ? Math.min(1, s.elapsed / Math.max(1, state.prac.duration_seconds)) : (shots > 0 ? 1 : 0);
       bar.style.width = (frac * 100).toFixed(1) + '%';
     }
+    patchPracticeEmpty();
+  }
+
+  function patchPracticeEmpty() {
+    var empty = document.getElementById('practiceEmpty');
+    if (!empty) return;
+    var s = state.session;
+    empty.style.display = (!s.active && s.targets.length === 0) ? '' : 'none';
   }
 
   function patchTelemetry() {
@@ -881,10 +885,6 @@
     'assist': buildAssist,
     'assist-settings': buildAssistSettings,
     'assist-profiles': function (meta) { return buildProfiles(meta, 'assist'); },
-    'dashboard': buildDashboard,
-    'practice': buildPractice,
-    'practice-settings': buildPracticeSettings,
-    'practice-profiles': function (meta) { return buildProfiles(meta, 'practice'); },
     'diagnostics': buildDiagnostics
   };
 
@@ -1005,7 +1005,7 @@
   }
 
   function startPractice() {
-    state.session = { active: true, elapsed: 0, hits: 0, misses: 0, streak: 0, best: 0, targets: [], cursor: state.session.cursor };
+    state.session = { active: true, elapsed: 0, hits: 0, misses: 0, streak: 0, best: 0, targets: [], cursor: { x: -1, y: -1 } };
     syncTargets(true);
     state.statusLine = { text: 'Session running', tone: 0 };
     report('Practice session started', 0);
@@ -1059,12 +1059,14 @@
     var w = cssW;
     var h = cssH;
     var ctx = cctx;
+    if (w < 2 || h < 2) return;
 
     ctx.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
     ctx.clearRect(0, 0, w, h);
     ctx.fillStyle = '#06070A';
     ctx.fillRect(0, 0, w, h);
-    var glow = ctx.createRadialGradient(w / 2, h / 2, 8, w / 2, h / 2, Math.max(w, h) * 0.6);
+    var glowRadius = Math.max(24, Math.max(w, h) * 0.6);
+    var glow = ctx.createRadialGradient(w / 2, h / 2, 1, w / 2, h / 2, glowRadius);
     glow.addColorStop(0, 'rgba(143,123,255,0.09)');
     glow.addColorStop(1, 'rgba(143,123,255,0)');
     ctx.fillStyle = glow;
@@ -1121,12 +1123,13 @@
         ctx.stroke();
       }
       if (hot) {
-        var halo = ctx.createRadialGradient(t.x, t.y, t.r * 0.4, t.x, t.y, t.r * 2.4);
+        var haloRadius = Math.max(12, t.r * 2.4);
+        var halo = ctx.createRadialGradient(t.x, t.y, 1, t.x, t.y, haloRadius);
         halo.addColorStop(0, 'rgba(143,123,255,0.32)');
         halo.addColorStop(1, 'rgba(143,123,255,0)');
         ctx.fillStyle = halo;
         ctx.beginPath();
-        ctx.arc(t.x, t.y, t.r * 2.4, 0, Math.PI * 2);
+        ctx.arc(t.x, t.y, haloRadius, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.fillStyle = hot ? 'rgba(143,123,255,0.28)' : 'rgba(110,139,255,0.12)';
@@ -1179,6 +1182,10 @@
     canvasEl = el;
     cctx = el.getContext('2d');
     measureCanvas();
+    var cur = state.session.cursor;
+    if (!cur || cur.x < 0 || cur.y < 0 || cur.x > cssW || cur.y > cssH) {
+      state.session.cursor = { x: cssW * 0.5, y: cssH * 0.5 };
+    }
     if (typeof ResizeObserver !== 'undefined') {
       observer = new ResizeObserver(measureCanvas);
       observer.observe(el.parentElement);

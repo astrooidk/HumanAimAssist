@@ -79,9 +79,9 @@ std::string hex_from_colorref(COLORREF color) {
     return buffer;
 }
 
-enum class Page { Assist, AssistSettings, AssistProfiles, Dashboard, Practice, PracticeSettings, PracticeProfiles, Diagnostics };
+enum class Page { Assist, AssistSettings, AssistProfiles, Diagnostics };
 
-constexpr int kPageCount = 8;
+constexpr int kPageCount = 4;
 
 struct NavEntry {
     Page page;
@@ -94,10 +94,6 @@ constexpr std::array<NavEntry, kPageCount> kNavEntries{{
     {Page::Assist, Icon::assist, "Assist", "assistance"},
     {Page::AssistSettings, Icon::sliders, "Assist settings", "assistance"},
     {Page::AssistProfiles, Icon::layers, "Assist profiles", "assistance"},
-    {Page::Dashboard, Icon::dashboard, "Dashboard", "practice"},
-    {Page::Practice, Icon::target, "Practice range", "practice"},
-    {Page::PracticeSettings, Icon::sliders, "Practice settings", "practice"},
-    {Page::PracticeProfiles, Icon::layers, "Practice profiles", "practice"},
     {Page::Diagnostics, Icon::pulse, "Diagnostics", "system"},
 }};
 
@@ -108,9 +104,8 @@ struct RailEntry {
     Page first;
 };
 
-constexpr std::array<RailEntry, 3> kRailEntries{{
+constexpr std::array<RailEntry, 2> kRailEntries{{
     {Icon::assist, "Assistance", "assistance", Page::Assist},
-    {Icon::target, "Practice", "practice", Page::Practice},
     {Icon::pulse, "Diagnostics", "system", Page::Diagnostics},
 }};
 
@@ -126,10 +121,6 @@ const char* page_title(Page page) {
     case Page::Assist: return "Assist";
     case Page::AssistSettings: return "Assist settings";
     case Page::AssistProfiles: return "Assist profiles";
-    case Page::Dashboard: return "Dashboard";
-    case Page::Practice: return "Practice range";
-    case Page::PracticeSettings: return "Practice settings";
-    case Page::PracticeProfiles: return "Practice profiles";
     case Page::Diagnostics: return "Diagnostics";
     }
     return "";
@@ -140,10 +131,6 @@ const char* page_description(Page page) {
     case Page::Assist: return "Live status for model-backed screen detection and hold-gated cursor assistance.";
     case Page::AssistSettings: return "Capture region, target selection, cursor response and overlay.";
     case Page::AssistProfiles: return "Named presets for capture, targeting and overlay settings.";
-    case Page::Dashboard: return "Your session at a glance, with a direct way back into the range.";
-    case Page::Practice: return "Warm up against moving targets with your normal mouse.";
-    case Page::PracticeSettings: return "Targets, session length, render cap and crosshair appearance.";
-    case Page::PracticeProfiles: return "Named presets for the local practice range.";
     case Page::Diagnostics: return "Check settings, profiles, scoring and CPU inference.";
     }
     return "";
@@ -151,7 +138,6 @@ const char* page_description(Page page) {
 
 const char* group_label(const char* group) {
     if (std::string_view(group) == "assistance") return "Assistance";
-    if (std::string_view(group) == "practice") return "Practice";
     return "System";
 }
 
@@ -185,8 +171,7 @@ struct App {
           assist_profile_directory(base_directory / L"assist_profiles"),
           diagnostics_path(base_directory / L"diagnostics.log"),
           settings(aimtrainer::load_settings(config_path)),
-          detection_settings(aimtrainer::normalize_settings(aimtrainer::load_detection_settings(assist_config_path))),
-          session(settings) {}
+          detection_settings(aimtrainer::normalize_settings(aimtrainer::load_detection_settings(assist_config_path))) {}
 
     HWND window = nullptr;
     HWND overlay_window = nullptr;
@@ -199,7 +184,6 @@ struct App {
     aimtrainer::Settings settings;
     aimtrainer::DetectionSettings detection_settings;
     aimtrainer::DetectionRuntime runtime;
-    aimtrainer::PracticeSession session;
     aimtrainer::RuntimeStatus status;
 
     jew::Canvas canvas;
@@ -217,14 +201,11 @@ struct App {
     double page_changed_at = 0.0;
 
     bool assist_dirty = false;
-    bool practice_dirty = false;
     std::string status_line{"Detection is stopped"};
     int status_tone = 0;
 
     std::vector<std::string> assist_profiles;
     std::string assist_profile_selected;
-    std::vector<std::string> practice_profiles;
-    std::string practice_profile_selected;
 
     std::string diagnostics_report;
 
@@ -237,15 +218,10 @@ struct App {
     std::vector<Toast> toasts;
     Confirm confirm;
 
-    aimtrainer::Point practice_cursor{};
-    bool practice_cursor_inside = false;
-    jew::Rect practice_canvas{};
-
     Clock::time_point last_tick = Clock::now();
     Clock::time_point last_paint = Clock::now();
     Clock::time_point last_running_refresh = Clock::now();
     Clock::time_point last_overlay_refresh = Clock::now();
-    Clock::time_point last_practice_paint = Clock::now();
     double started_at = 0.0;
 };
 
@@ -303,29 +279,10 @@ void mark_assist_dirty(App& app) {
     }
 }
 
-void apply_practice_settings(App& app) {
-    app.settings = aimtrainer::clamp_settings(app.settings);
-    app.session.set_settings(app.settings);
-}
-
-void mark_practice_dirty(App& app) {
-    if (!app.practice_dirty) {
-        app.practice_dirty = true;
-        app.status_line = "Unsaved practice settings";
-        app.status_tone = 2;
-    }
-}
-
 void refresh_assist_profiles(App& app) {
     app.assist_profiles = aimtrainer::list_detection_profiles(app.assist_profile_directory);
     const auto found = std::find(app.assist_profiles.begin(), app.assist_profiles.end(), app.assist_profile_selected);
     if (found == app.assist_profiles.end()) app.assist_profile_selected.clear();
-}
-
-void refresh_practice_profiles(App& app) {
-    app.practice_profiles = aimtrainer::list_profiles(app.profile_directory);
-    const auto found = std::find(app.practice_profiles.begin(), app.practice_profiles.end(), app.practice_profile_selected);
-    if (found == app.practice_profiles.end()) app.practice_profile_selected.clear();
 }
 
 bool save_assist(App& app) {
@@ -337,18 +294,6 @@ bool save_assist(App& app) {
     app.assist_dirty = false;
     apply_assist_settings(app);
     report(app, "Assist settings saved and applied", 1);
-    return true;
-}
-
-bool save_practice(App& app) {
-    std::string error;
-    apply_practice_settings(app);
-    if (!aimtrainer::save_settings_atomic(app.config_path, app.settings, &error)) {
-        report(app, "Practice settings were not saved: " + error, 3);
-        return false;
-    }
-    app.practice_dirty = false;
-    report(app, "Practice settings saved", 1);
     return true;
 }
 
@@ -364,7 +309,7 @@ void ask_confirm(App& app, std::string title, std::string message, std::string c
 std::string& field(App& app, const std::string& key) { return app.fields[key]; }
 
 // ---------------------------------------------------------------------------
-// Practice range canvas
+// Layout
 // ---------------------------------------------------------------------------
 
 Rect main_area(const App& app) {
@@ -374,98 +319,6 @@ Rect main_area(const App& app) {
                 jew::metrics::topbar_height + jew::metrics::content_padding,
                 lw - jew::metrics::rail_width - jew::metrics::sidebar_width - jew::metrics::content_padding,
                 lh - jew::metrics::topbar_height - jew::metrics::content_padding * 2.0F};
-}
-
-Rect practice_canvas_rect(const App& app) {
-    const Rect main = main_area(app);
-    const float top = main.y + lay::page_header + 68.0F + 14.0F;
-    return Rect{main.x, top, main.w, std::max(160.0F, main.bottom() - top)};
-}
-
-void draw_practice_canvas(App& app, jew::Ui& ui, const Rect& area) {
-    jew::Canvas& canvas = ui.canvas();
-    app.practice_canvas = area;
-    canvas.fill_rounded(area, 12.0F, jew::palette::canvas_base);
-    canvas.push_clip(area);
-    canvas.glow(area.cx(), area.cy(), std::max(area.w, area.h) * 0.55F, jew::with_alpha(jew::palette::violet, 22));
-
-    constexpr float grid = 36.0F;
-    for (float x = area.x + grid; x < area.right(); x += grid) {
-        canvas.hairline_v(x, area.y, area.bottom(), jew::palette::canvas_grid);
-    }
-    for (float y = area.y + grid; y < area.bottom(); y += grid) {
-        canvas.hairline_h(area.x, area.right(), y, jew::palette::canvas_grid);
-    }
-
-    const auto& stats = app.session.stats();
-    const auto& targets = app.session.targets();
-    const auto candidate = app.session.nearest_target(app.practice_cursor);
-    const float ox = area.x;
-    const float oy = area.y;
-
-    if (!stats.active && targets.empty()) {
-        const float cx = area.cx();
-        const float cy = area.cy();
-        canvas.icon(Icon::target, Rect{cx - 16.0F, cy - 62.0F, 32.0F, 32.0F},
-                    jew::with_alpha(jew::palette::violet, 190), 1.4F);
-        canvas.text(Rect{cx - 220.0F, cy - 20.0F, 440.0F, 24.0F}, "The range is quiet", FontRole::text, 16.0F,
-                    jew::type::semibold, jew::palette::text_soft, Align::center);
-        canvas.text(Rect{cx - 250.0F, cy + 6.0F, 500.0F, 20.0F}, "Start a session to warm up against moving targets.",
-                    FontRole::text, jew::type::body, jew::type::regular, jew::palette::muted, Align::center);
-        canvas.stroke_rounded(area, 12.0F, jew::palette::hairline);
-        canvas.pop_clip();
-        return;
-    }
-
-    for (std::size_t index = 0; index < targets.size(); ++index) {
-        const auto& target = targets[index];
-        const float tx = ox + static_cast<float>(target.position.x);
-        const float ty = oy + static_cast<float>(target.position.y);
-        const float radius = static_cast<float>(target.radius);
-        const bool highlighted = candidate.has_value() && *candidate == index;
-        if (app.settings.show_trails) {
-            canvas.line(jew::Point{tx, ty},
-                        jew::Point{tx - static_cast<float>(target.velocity.x) * 0.12F,
-                                   ty - static_cast<float>(target.velocity.y) * 0.12F},
-                        jew::palette::canvas_line, 2.0F);
-        }
-        if (highlighted) {
-            canvas.glow(tx, ty, radius * 2.4F, jew::with_alpha(jew::palette::violet, 80));
-        }
-        canvas.fill_circle(tx, ty, radius, highlighted ? jew::with_alpha(jew::palette::violet, 70)
-                                                       : jew::with_alpha(jew::palette::periwinkle, 30));
-        canvas.stroke_circle(tx, ty, radius, highlighted ? jew::color_from_hex(0xBFB2FF) : jew::palette::violet, 2.0F);
-        canvas.fill_circle(tx, ty, 3.2F, jew::palette::text);
-        if (app.settings.show_labels) {
-            canvas.text(Rect{tx - 56.0F, ty + radius + 6.0F, 112.0F, 16.0F},
-                        "Target " + std::to_string(target.id), FontRole::text, jew::type::meta, jew::type::medium,
-                        jew::palette::muted, Align::center);
-        }
-    }
-
-    if (!app.practice_cursor_inside && !stats.active) {
-        app.practice_cursor = {static_cast<double>(area.w) * 0.5, static_cast<double>(area.h) * 0.5};
-    }
-    const float px = ox + static_cast<float>(app.practice_cursor.x);
-    const float py = oy + static_cast<float>(app.practice_cursor.y);
-    if (app.settings.show_aim_radius && app.settings.aim_radius > 0) {
-        canvas.stroke_circle(px, py, static_cast<float>(app.settings.aim_radius),
-                             jew::with_alpha(jew::palette::violet, 70), 1.0F);
-    }
-    if (app.settings.show_crosshair) {
-        const double seconds = jew::ui_now_seconds();
-        const auto triangles = aimtrainer::star_geometry(app.practice_cursor, seconds, app.settings);
-        const Color tint = parse_hex_color(app.settings.crosshair_color);
-        for (const auto& triangle : triangles) {
-            std::vector<jew::Point> points;
-            for (const auto& vertex : triangle) {
-                points.push_back(jew::Point{ox + static_cast<float>(vertex.x), oy + static_cast<float>(vertex.y)});
-            }
-            canvas.polyline(points, tint, static_cast<float>(app.settings.crosshair_width), true);
-        }
-    }
-    canvas.pop_clip();
-    canvas.stroke_rounded(area, 12.0F, jew::palette::hairline);
 }
 
 // ---------------------------------------------------------------------------
@@ -649,23 +502,6 @@ void toggle_assist_pause(App& app) {
     report(app, status.paused ? "Assistance paused" : "Assistance resumed", status.paused ? 2 : 1);
 }
 
-void start_practice(App& app) {
-    apply_practice_settings(app);
-    const Rect area = practice_canvas_rect(app);
-    app.practice_cursor = {static_cast<double>(std::max(1.0F, area.w)) * 0.5,
-                           static_cast<double>(std::max(1.0F, area.h)) * 0.5};
-    app.session.start(std::max(1.0F, area.w), std::max(1.0F, area.h));
-    app.last_practice_paint = Clock::now();
-    app.last_tick = Clock::now();
-    go_to(app, Page::Practice);
-    report(app, "Practice session started", 0);
-}
-
-void stop_practice(App& app) {
-    app.session.stop();
-    report(app, "Practice stopped", 0);
-}
-
 bool choose_color(App& app, std::string& target_hex) {
     static COLORREF custom_colors[16]{};
     const Color current = parse_hex_color(target_hex);
@@ -800,102 +636,6 @@ void assist_profile_delete(App& app) {
                 });
 }
 
-// --- Practice profiles -----------------------------------------------------
-
-void practice_profile_save_as(App& app) {
-    const std::string name = field(app, "practice.profile.name");
-    std::string error;
-    apply_practice_settings(app);
-    if (!aimtrainer::save_profile(app.profile_directory, name, app.settings, &error)) {
-        report(app, error, 3);
-        return;
-    }
-    refresh_practice_profiles(app);
-    app.practice_profile_selected = aimtrainer::sanitize_profile_name(name);
-    report(app, "Practice profile saved", 1);
-}
-
-void practice_profile_do_load(App& app) {
-    std::string error;
-    const auto loaded = aimtrainer::load_profile(app.profile_directory, app.practice_profile_selected, &error);
-    if (!loaded) {
-        report(app, error, 3);
-        return;
-    }
-    app.settings = aimtrainer::clamp_settings(*loaded);
-    app.practice_dirty = false;
-    apply_practice_settings(app);
-    report(app, "Practice profile loaded. Save settings to make it the default.", 1);
-}
-
-void practice_profile_load(App& app) {
-    if (app.practice_profile_selected.empty()) {
-        report(app, "Select a practice profile first", 2);
-        return;
-    }
-    if (app.practice_dirty) {
-        ask_confirm(app, "Discard unsaved changes?",
-                    "Your edited practice settings have not been saved. Loading a profile replaces them.",
-                    "Load profile", true, [&app]() { practice_profile_do_load(app); });
-        return;
-    }
-    practice_profile_do_load(app);
-}
-
-void practice_profile_rename(App& app) {
-    const std::string old_name = app.practice_profile_selected;
-    const std::string new_name = field(app, "practice.profile.name");
-    if (old_name.empty()) {
-        report(app, "Select a practice profile to rename", 2);
-        return;
-    }
-    std::string error;
-    if (!aimtrainer::rename_profile(app.profile_directory, old_name, new_name, &error)) {
-        report(app, error, 3);
-        return;
-    }
-    app.practice_profile_selected = aimtrainer::sanitize_profile_name(new_name);
-    refresh_practice_profiles(app);
-    report(app, "Practice profile renamed", 1);
-}
-
-void practice_profile_delete(App& app) {
-    const std::string name = app.practice_profile_selected;
-    if (name.empty()) {
-        report(app, "Select a practice profile to delete", 2);
-        return;
-    }
-    ask_confirm(app, "Delete profile?",
-                "\"" + name + "\" will be removed from the practice profiles folder. This cannot be undone.",
-                "Delete profile", true, [&app, name]() {
-                    std::string error;
-                    if (!aimtrainer::delete_profile(app.profile_directory, name, &error)) {
-                        report(app, error, 3);
-                        return;
-                    }
-                    refresh_practice_profiles(app);
-                    report(app, "Practice profile deleted", 1);
-                });
-}
-
-void practice_profile_duplicate(App& app) {
-    const std::string source = app.practice_profile_selected;
-    const std::string destination = field(app, "practice.profile.name");
-    if (source.empty() || destination.empty() || source == destination) {
-        report(app, "Select a profile and enter a different name for its copy", 2);
-        return;
-    }
-    std::string error;
-    const auto source_settings = aimtrainer::load_profile(app.profile_directory, source, &error);
-    if (!source_settings || !aimtrainer::save_profile(app.profile_directory, destination, *source_settings, &error)) {
-        report(app, error, 3);
-        return;
-    }
-    refresh_practice_profiles(app);
-    app.practice_profile_selected = aimtrainer::sanitize_profile_name(destination);
-    report(app, "Practice profile duplicated", 1);
-}
-
 // ---------------------------------------------------------------------------
 // Chrome: rail, sidebar, top bar
 // ---------------------------------------------------------------------------
@@ -948,6 +688,7 @@ void draw_fill_card(jew::Canvas& canvas, const Rect& rect) {
 }
 
 void draw_rail(App& app, jew::Ui& ui, float lw, float lh) {
+    static_cast<void>(lw);
     jew::Canvas& canvas = ui.canvas();
     const float width = jew::metrics::rail_width;
     canvas.fill(Rect{0.0F, 0.0F, width, lh}, jew::palette::rail);
@@ -1006,7 +747,7 @@ void draw_sidebar(App& app, jew::Ui& ui, float lh) {
     const std::string query = app.search_text;
     float y = 82.0F;
     int matches = 0;
-    const char* groups[3]{"assistance", "practice", "system"};
+    const char* groups[2]{"assistance", "system"};
     for (const char* group : groups) {
         bool header_drawn = false;
         for (std::size_t index = 0; index < kNavEntries.size(); ++index) {
@@ -1127,6 +868,7 @@ std::string relative_time(double at) {
 }
 
 void draw_notifications(App& app, jew::Ui& ui, float lw, float lh) {
+    static_cast<void>(lh);
     jew::Canvas& canvas = ui.canvas();
     const float k = ui.animate("#notifications", app.notifications_open ? 1.0F : 0.0F, 28.0F);
     if (k <= 0.02F && !app.notifications_open) return;
@@ -1334,10 +1076,6 @@ void run_diagnostics_action(App& app) {
 void draw_page_assist(App& app, jew::Ui& ui, const Rect& body);
 void draw_page_assist_settings(App& app, jew::Ui& ui, const Rect& body);
 void draw_page_assist_profiles(App& app, jew::Ui& ui, const Rect& body);
-void draw_page_dashboard(App& app, jew::Ui& ui, const Rect& body);
-void draw_page_practice(App& app, jew::Ui& ui, const Rect& body);
-void draw_page_practice_settings(App& app, jew::Ui& ui, const Rect& body);
-void draw_page_practice_profiles(App& app, jew::Ui& ui, const Rect& body);
 void draw_page_diagnostics(App& app, jew::Ui& ui, const Rect& body);
 
 void kv_row(jew::Canvas& canvas, float x, float y, float width, const std::string& label,
@@ -1804,318 +1542,6 @@ void draw_page_assist_profiles(App& app, jew::Ui& ui, const Rect& body) {
                         FontRole::text, jew::type::helper, jew::type::regular, jew::palette::dim);
 }
 
-void draw_page_dashboard(App& app, jew::Ui& ui, const Rect& body) {
-    jew::Canvas& canvas = ui.canvas();
-    const auto& stats = app.session.stats();
-    const float total = 112.0F + lay::card_gap + 104.0F + lay::card_gap + 212.0F + 12.0F;
-    jew::ScrollArea scroll(ui, "dashboard|scroll", body, app.scrolls[static_cast<int>(Page::Dashboard)], total);
-    const Rect content = scroll.content();
-    float y = content.y;
-
-    const float card_w = (content.w - 2.0F * 14.0F) / 3.0F;
-    struct Stat {
-        const char* label;
-        std::string value;
-        const char* note;
-        Color tone;
-    };
-    const Stat cards[3]{
-        {"Hits", std::to_string(stats.hits), "targets struck this session", jew::palette::mint},
-        {"Accuracy", jew::format_float(static_cast<float>(stats.accuracy_percent()), 0) + "%", "of all clicks placed", jew::palette::violet},
-        {"Best streak", std::to_string(stats.best_streak), "consecutive hits in a row", jew::palette::amber},
-    };
-    for (int index = 0; index < 3; ++index) {
-        const Rect card{content.x + static_cast<float>(index) * (card_w + 14.0F), y, card_w, 112.0F};
-        jew::card(ui, card);
-        canvas.fill_circle(card.x + 20.0F, card.y + 24.0F, 3.2F, cards[index].tone);
-        canvas.text(Rect{card.x + 32.0F, card.y + 14.0F, card.w - 44.0F, 20.0F}, cards[index].label, FontRole::text,
-                    jew::type::meta, jew::type::semibold, jew::palette::muted);
-        canvas.text(Rect{card.x + 18.0F, card.y + 42.0F, card.w - 36.0F, 36.0F}, cards[index].value, FontRole::display,
-                    28.0F, jew::type::semibold, jew::palette::text);
-        canvas.text(Rect{card.x + 18.0F, card.y + 82.0F, card.w - 36.0F, 18.0F}, cards[index].note, FontRole::text,
-                    jew::type::helper, jew::type::regular, jew::palette::dim);
-    }
-    y += 112.0F + lay::card_gap;
-
-    {
-        const Rect card{content.x, y, content.w, 104.0F};
-        jew::card(ui, card);
-        std::string headline;
-        std::string detail;
-        if (stats.active) {
-            headline = "Session in progress";
-            const int remaining = std::max(0, app.settings.duration_seconds - static_cast<int>(stats.elapsed_seconds));
-            detail = std::to_string(remaining) + " seconds remaining. Click the targets in the practice range.";
-        } else if (stats.shots() > 0) {
-            headline = "Last session complete";
-            detail = "Start again when you are ready; every session counts from zero.";
-        } else {
-            headline = "Ready when you are";
-            detail = "A session uses your normal mouse. Nothing runs in the background.";
-        }
-        canvas.text(Rect{card.x + 20.0F, card.y + 18.0F, card.w - 40.0F, 26.0F}, headline, FontRole::display, 17.0F,
-                    jew::type::semibold, jew::palette::text);
-        canvas.text(Rect{card.x + 20.0F, card.y + 46.0F, card.w - 40.0F, 20.0F}, detail, FontRole::text,
-                    jew::type::body, jew::type::regular, jew::palette::muted);
-        const Rect track{card.x + 20.0F, card.y + 78.0F, card.w - 40.0F, 6.0F};
-        canvas.fill_rounded(track, 3.0F, jew::palette::control);
-        const float duration = static_cast<float>(std::max(1, app.settings.duration_seconds));
-        const float elapsed = stats.active ? std::clamp(static_cast<float>(stats.elapsed_seconds) / duration, 0.0F, 1.0F)
-                                           : (stats.shots() > 0 ? 1.0F : 0.0F);
-        if (elapsed > 0.005F) {
-            canvas.fill_rounded_gradient(Rect{track.x, track.y, std::max(6.0F, track.w * elapsed), track.h}, 3.0F,
-                                         jew::palette::violet, jew::palette::periwinkle, false);
-        }
-    }
-    y += 104.0F + lay::card_gap;
-
-    {
-        const Rect card{content.x, y, content.w, 212.0F};
-        jew::card(ui, card);
-        jew::section_header(ui, Rect{card.x + 18.0F, card.y + 12.0F, card.w - 36.0F, 24.0F}, "Recent activity",
-                            "this run");
-        if (app.activity.empty()) {
-            canvas.text(Rect{card.x + 20.0F, card.y + 62.0F, card.w - 40.0F, 20.0F},
-                        "Detection events, saved settings and profile changes will appear here.",
-                        FontRole::text, jew::type::body, jew::type::regular, jew::palette::dim);
-        } else {
-            float row_y = card.y + 46.0F;
-            int shown = 0;
-            for (const auto& entry : app.activity) {
-                if (shown >= 6) break;
-                canvas.fill_circle(card.x + 24.0F, row_y + 11.0F, 3.0F, tone_color(entry.tone));
-                canvas.text(Rect{card.x + 38.0F, row_y, card.w - 140.0F, 22.0F}, entry.text, FontRole::text,
-                            jew::type::body, jew::type::regular, jew::palette::text_soft);
-                canvas.text(Rect{card.right() - 110.0F, row_y, 92.0F, 22.0F}, relative_time(entry.at),
-                            FontRole::text, jew::type::meta, jew::type::regular, jew::palette::dim, Align::right);
-                row_y += 27.0F;
-                ++shown;
-            }
-        }
-    }
-}
-
-void draw_page_practice(App& app, jew::Ui& ui, const Rect& body) {
-    jew::Canvas& canvas = ui.canvas();
-    const auto& stats = app.session.stats();
-    const Rect strip{body.x, body.y, body.w, 64.0F};
-    jew::card(ui, strip);
-    const float cell_w = strip.w / 5.0F;
-    const int remaining = std::max(0, app.settings.duration_seconds - static_cast<int>(stats.elapsed_seconds));
-    struct Cell {
-        const char* label;
-        std::string value;
-    };
-    const Cell cells[5]{
-        {"Hits", std::to_string(stats.hits)},
-        {"Misses", std::to_string(stats.misses)},
-        {"Accuracy", jew::format_float(static_cast<float>(stats.accuracy_percent()), 0) + "%"},
-        {"Best streak", std::to_string(stats.best_streak)},
-        {"Time left", stats.active ? std::to_string(remaining) + " s" : std::string("\u2014")},
-    };
-    for (int index = 0; index < 5; ++index) {
-        const float cell_x = strip.x + static_cast<float>(index) * cell_w;
-        if (index > 0) canvas.hairline_v(cell_x, strip.y + 14.0F, strip.bottom() - 14.0F, jew::palette::hairline);
-        canvas.text(Rect{cell_x + 18.0F, strip.y + 10.0F, cell_w - 26.0F, 16.0F}, cells[index].label, FontRole::text,
-                    jew::type::meta, jew::type::medium, jew::palette::dim);
-        canvas.text(Rect{cell_x + 18.0F, strip.y + 27.0F, cell_w - 26.0F, 28.0F}, cells[index].value, FontRole::display,
-                    20.0F, jew::type::semibold, jew::palette::text);
-    }
-    const Rect area{body.x, strip.bottom() + 14.0F, body.w, std::max(140.0F, body.bottom() - strip.bottom() - 14.0F)};
-    draw_practice_canvas(app, ui, area);
-}
-
-void draw_page_practice_settings(App& app, jew::Ui& ui, const Rect& body) {
-    jew::Canvas& canvas = ui.canvas();
-    auto& settings = app.settings;
-    const float targets_h = lay::section_header + 2.0F * lay::slider + lay::card_pad;
-    const float render_h = lay::section_header + lay::slider + 2.0F * lay::toggle + lay::card_pad;
-    const float crosshair_h = lay::section_header + lay::slider + 54.0F + lay::card_pad;
-    const float total = targets_h + render_h + crosshair_h + 2.0F * lay::card_gap + 10.0F;
-
-    const auto commit = [&app]() {
-        mark_practice_dirty(app);
-        apply_practice_settings(app);
-    };
-    const auto slider_cell = [&](const Rect& cell, const std::string& id, const std::string& label, int& value,
-                                 int lo, int hi, const std::string& suffix, const char* zero_text) {
-        const float span = static_cast<float>(std::max(1, hi - lo));
-        float fraction = (static_cast<float>(value) - lo) / span;
-        const std::string text = (value == 0 && zero_text != nullptr) ? std::string(zero_text)
-                                                                       : std::to_string(value) + suffix;
-        if (jew::slider_row(ui, id, cell, label, text, fraction, 1.0F / span)) {
-            value = std::clamp(lo + static_cast<int>(std::lround(fraction * span)), lo, hi);
-            commit();
-        }
-    };
-    const auto toggle_cell = [&](const std::string& id, const std::string& label, bool& value, const Rect& cell) {
-        if (jew::toggle_row(ui, id, cell, label, "", value)) commit();
-    };
-
-    {
-        const Rect view{body.x, body.y, body.w, body.h - 64.0F};
-        jew::ScrollArea scroll(ui, "practicesettings|scroll", view, app.scrolls[static_cast<int>(Page::PracticeSettings)], total);
-        const Rect content = scroll.content();
-        float y = content.y;
-
-    {
-        const Rect card{content.x, y, content.w, targets_h};
-        jew::card(ui, card);
-        jew::section_header(ui, Rect{card.x + 18.0F, card.y + 12.0F, card.w - 36.0F, 24.0F}, "Targets",
-                            "how the range is populated");
-        const Rect inner{card.x + 18.0F, card.y + lay::section_header, card.w - 36.0F, 0.0F};
-        const Pair r0 = columns(inner, inner.y, lay::slider);
-        slider_cell(r0.first, "ps|radius", "Target size", settings.target_radius, 8, 60, " px", nullptr);
-        slider_cell(r0.second, "ps|speed", "Target speed", settings.target_speed, 20, 700, " px/s", nullptr);
-        const Pair r1 = columns(inner, inner.y + lay::slider, lay::slider);
-        slider_cell(r1.first, "ps|count", "Targets at once", settings.target_count, 1, 12, "", nullptr);
-        slider_cell(r1.second, "ps|duration", "Session length", settings.duration_seconds, 15, 300, " s", nullptr);
-        y = card.bottom() + lay::card_gap;
-    }
-
-    {
-        const Rect card{content.x, y, content.w, render_h};
-        jew::card(ui, card);
-        jew::section_header(ui, Rect{card.x + 18.0F, card.y + 12.0F, card.w - 36.0F, 24.0F}, "Range & render",
-                            "pacing and highlights");
-        const Rect inner{card.x + 18.0F, card.y + lay::section_header, card.w - 36.0F, 0.0F};
-        const Pair r0 = columns(inner, inner.y, lay::slider);
-        slider_cell(r0.first, "ps|fpscap", "Render cap", settings.fps_cap, 0, 240, " fps", "Uncapped");
-        slider_cell(r0.second, "ps|aimradius", "Aim-radius highlight", settings.aim_radius, 0, 600, " px", "Off");
-        const float col_w = (inner.w - 24.0F) * 0.5F;
-        const float tiles_y = inner.y + lay::slider;
-        toggle_cell("ps|crosshair", "Show spinning star crosshair", settings.show_crosshair, Rect{inner.x, tiles_y, col_w, lay::toggle});
-        toggle_cell("ps|ring", "Show aim-radius ring", settings.show_aim_radius, Rect{inner.x + col_w + 24.0F, tiles_y, col_w, lay::toggle});
-        toggle_cell("ps|labels", "Show target labels", settings.show_labels, Rect{inner.x, tiles_y + lay::toggle, col_w, lay::toggle});
-        toggle_cell("ps|trails", "Show target motion trails", settings.show_trails, Rect{inner.x + col_w + 24.0F, tiles_y + lay::toggle, col_w, lay::toggle});
-        y = card.bottom() + lay::card_gap;
-    }
-
-    {
-        const Rect card{content.x, y, content.w, crosshair_h};
-        jew::card(ui, card);
-        jew::section_header(ui, Rect{card.x + 18.0F, card.y + 12.0F, card.w - 36.0F, 24.0F}, "Crosshair",
-                            "appearance of the spinning star");
-        const Rect inner{card.x + 18.0F, card.y + lay::section_header, card.w - 36.0F, 0.0F};
-        const float third_w = (inner.w - 2.0F * 30.0F) / 3.0F;
-        const Rect cell0{inner.x, inner.y, third_w, lay::slider};
-        const Rect cell1{inner.x + third_w + 30.0F, inner.y, third_w, lay::slider};
-        const Rect cell2{inner.x + 2.0F * (third_w + 30.0F), inner.y, third_w, lay::slider};
-        slider_cell(cell0, "ps|xhairsize", "Star size", settings.crosshair_size, 4, 50, " px", nullptr);
-        slider_cell(cell1, "ps|xhairwidth", "Line width", settings.crosshair_width, 1, 8, " px", nullptr);
-        int spin = static_cast<int>(std::lround(settings.crosshair_speed));
-        float spin_fraction = static_cast<float>(spin) / 20.0F;
-        const std::string spin_text = spin == 0 ? "Still" : std::to_string(spin) + " s";
-        if (jew::slider_row(ui, "ps|xhairspin", cell2, "Spin period", spin_text, spin_fraction, 1.0F / 20.0F)) {
-            spin = std::clamp(static_cast<int>(std::lround(spin_fraction * 20.0F)), 0, 20);
-            settings.crosshair_speed = static_cast<double>(spin);
-            commit();
-        }
-        const Rect colour_row{inner.x, inner.y + lay::slider, inner.w, 54.0F};
-        jew::dropdown_row(ui, "ps|xhaircolor", colour_row, "Star colour", color_items(),
-                          color_index_for(settings.crosshair_color), [&app](int choice) {
-                              if (choice >= 0 && static_cast<std::size_t>(choice) < kColorValues.size()) {
-                                  app.settings.crosshair_color = kColorValues[static_cast<std::size_t>(choice)];
-                                  mark_practice_dirty(app);
-                                  apply_practice_settings(app);
-                              } else {
-                                  app.pending_colour = 2;
-                              }
-                          });
-        const Color swatch = parse_hex_color(settings.crosshair_color);
-        canvas.fill_circle(colour_row.x + 108.0F, colour_row.cy(), 5.0F, swatch);
-        canvas.stroke_circle(colour_row.x + 108.0F, colour_row.cy(), 5.0F, jew::with_alpha(jew::palette::text, 70), 1.0F);
-    }
-    }
-
-    const int action = draw_sticky_footer(ui, body, app.practice_dirty, "practicesave", "Save changes");
-    if (action == 1) {
-        ask_confirm(app, "Restore practice defaults?",
-                    "Every practice setting returns to its built-in default. Current edits are replaced.",
-                    "Restore defaults", app.practice_dirty, [&app]() {
-                        app.settings = aimtrainer::Settings{};
-                        apply_practice_settings(app);
-                        mark_practice_dirty(app);
-                        report(app, "Practice settings restored to defaults. Save to keep them.", 2);
-                    });
-    } else if (action == 2) {
-        save_practice(app);
-    }
-}
-
-void draw_page_practice_profiles(App& app, jew::Ui& ui, const Rect& body) {
-    jew::Canvas& canvas = ui.canvas();
-    const float left_w = std::clamp(body.w * 0.44F, 250.0F, 420.0F);
-    const Rect left{body.x, body.y, left_w, body.h};
-    const Rect right{body.x + left_w + 14.0F, body.y, body.w - left_w - 14.0F, body.h};
-    jew::card(ui, left);
-    jew::card(ui, right);
-
-    jew::section_header(ui, Rect{left.x + 18.0F, left.y + 12.0F, left.w - 36.0F, 24.0F}, "Saved profiles",
-                        std::to_string(app.practice_profiles.size()) + " stored");
-    const Rect list_area{left.x + 8.0F, left.y + lay::section_header, left.w - 16.0F, left.h - lay::section_header - 10.0F};
-    if (app.practice_profiles.empty()) {
-        canvas.icon(Icon::layers, Rect{list_area.cx() - 14.0F, list_area.y + 52.0F, 28.0F, 28.0F},
-                    jew::palette::dim, 1.5F);
-        canvas.text(Rect{list_area.x + 16.0F, list_area.y + 92.0F, list_area.w - 32.0F, 20.0F}, "No practice profiles yet",
-                    FontRole::text, jew::type::body, jew::type::medium, jew::palette::text_soft, Align::center);
-        canvas.text_wrapped(Rect{list_area.x + 30.0F, list_area.y + 116.0F, list_area.w - 60.0F, 44.0F},
-                            "Name a configuration on the right and choose Save as to keep it here.",
-                            FontRole::text, jew::type::helper, jew::type::regular, jew::palette::dim);
-    } else {
-        const float list_h = std::max(list_area.h, static_cast<float>(app.practice_profiles.size()) * 44.0F + 8.0F);
-        jew::ScrollArea list_scroll(ui, "practiceprofiles|list", list_area,
-                                    app.scrolls[static_cast<int>(Page::PracticeProfiles)], list_h);
-        const Rect content = list_scroll.content();
-        float row_y = content.y + 4.0F;
-        for (std::size_t index = 0; index < app.practice_profiles.size(); ++index) {
-            const std::string& name = app.practice_profiles[index];
-            const bool selected = name == app.practice_profile_selected;
-            if (profile_row(ui, "practiceprofile|row" + std::to_string(index),
-                            Rect{content.x, row_y, content.w, 40.0F}, name, selected)) {
-                app.practice_profile_selected = name;
-                field(app, "practice.profile.name") = name;
-            }
-            row_y += 44.0F;
-        }
-    }
-
-    jew::section_header(ui, Rect{right.x + 18.0F, right.y + 12.0F, right.w - 36.0F, 24.0F}, "Store or apply",
-                        "profiles");
-    const Rect inner{right.x + 18.0F, right.y + lay::section_header + 8.0F, right.w - 36.0F, 0.0F};
-    canvas.text(Rect{inner.x, inner.y, inner.w, 18.0F}, "Profile name", FontRole::text, jew::type::meta,
-                jew::type::semibold, jew::palette::dim);
-    std::string& name = field(app, "practice.profile.name");
-    static_cast<void>(jew::text_field(ui, "practiceprofile|name", Rect{inner.x, inner.y + 22.0F, std::min(inner.w, 330.0F), 36.0F},
-                                      name, "Name this configuration", false));
-    float button_y = inner.y + 72.0F;
-    const float button_w = std::min(inner.w, 200.0F);
-    const bool has_selection = !app.practice_profile_selected.empty();
-    if (jew::button(ui, "practiceprofile|saveas", Rect{inner.x, button_y, button_w, 38.0F}, "Save as", ButtonKind::primary)) {
-        practice_profile_save_as(app);
-    }
-    button_y += 46.0F;
-    if (jew::button(ui, "practiceprofile|load", Rect{inner.x, button_y, button_w, 38.0F}, "Load selected", ButtonKind::secondary, has_selection)) {
-        practice_profile_load(app);
-    }
-    button_y += 46.0F;
-    if (jew::button(ui, "practiceprofile|duplicate", Rect{inner.x, button_y, button_w, 38.0F}, "Duplicate selected", ButtonKind::secondary, has_selection)) {
-        practice_profile_duplicate(app);
-    }
-    button_y += 46.0F;
-    if (jew::button(ui, "practiceprofile|rename", Rect{inner.x, button_y, button_w, 38.0F}, "Rename selected", ButtonKind::secondary, has_selection)) {
-        practice_profile_rename(app);
-    }
-    button_y += 46.0F;
-    if (jew::button(ui, "practiceprofile|delete", Rect{inner.x, button_y, button_w, 38.0F}, "Delete selected", ButtonKind::danger, has_selection)) {
-        practice_profile_delete(app);
-    }
-    button_y += 58.0F;
-    canvas.text_wrapped(Rect{inner.x, button_y, inner.w, 96.0F},
-                        "Practice profiles store targets, session length, render cap and crosshair appearance. Duplicating copies the selected profile under the name in the field above; loading asks before replacing unsaved edits.",
-                        FontRole::text, jew::type::helper, jew::type::regular, jew::palette::dim);
-}
-
 void draw_page_diagnostics(App& app, jew::Ui& ui, const Rect& body) {
     jew::Canvas& canvas = ui.canvas();
     const Rect card{body.x, body.y, body.w, body.h};
@@ -2186,23 +1612,6 @@ void draw_header_actions(App& app, jew::Ui& ui, const Rect& header) {
         return slot;
     };
     switch (app.page) {
-    case Page::Dashboard:
-        if (jew::action_button(ui, "hdr|start", place(172.0F), Icon::play, "Start practice", ButtonKind::primary)) {
-            start_practice(app);
-        }
-        break;
-    case Page::Practice: {
-        const bool active = app.session.stats().active;
-        if (jew::button(ui, "hdr|stop", place(88.0F), "Stop", ButtonKind::secondary,
-                        active || app.session.stats().shots() > 0)) {
-            stop_practice(app);
-        }
-        if (jew::action_button(ui, "hdr|start", place(active ? 180.0F : 158.0F), Icon::play,
-                               active ? "Restart session" : "Start session", ButtonKind::primary)) {
-            start_practice(app);
-        }
-        break;
-    }
     case Page::Diagnostics:
         if (jew::action_button(ui, "hdr|copy", place(142.0F), Icon::copy, "Copy report", ButtonKind::secondary,
                                !app.diagnostics_report.empty())) {
@@ -2261,10 +1670,6 @@ void render_frame(App& app, HDC target) {
     case Page::Assist: draw_page_assist(app, ui, body); break;
     case Page::AssistSettings: draw_page_assist_settings(app, ui, body); break;
     case Page::AssistProfiles: draw_page_assist_profiles(app, ui, body); break;
-    case Page::Dashboard: draw_page_dashboard(app, ui, body); break;
-    case Page::Practice: draw_page_practice(app, ui, body); break;
-    case Page::PracticeSettings: draw_page_practice_settings(app, ui, body); break;
-    case Page::PracticeProfiles: draw_page_practice_profiles(app, ui, body); break;
     case Page::Diagnostics: draw_page_diagnostics(app, ui, body); break;
     }
     canvas.pop_clip();
@@ -2291,35 +1696,16 @@ void render_frame(App& app, HDC target) {
 
 void tick(App& app) {
     const auto now = Clock::now();
-    const float elapsed = std::chrono::duration<float>(now - app.last_tick).count();
     app.last_tick = now;
     bool redraw = false;
 
     if (app.pending_colour != 0) {
-        const int which = app.pending_colour;
         app.pending_colour = 0;
-        if (which == 1) {
-            if (choose_color(app, app.detection_settings.crosshair_color)) {
-                mark_assist_dirty(app);
-                apply_assist_settings(app);
-            }
-        } else if (choose_color(app, app.settings.crosshair_color)) {
-            mark_practice_dirty(app);
-            apply_practice_settings(app);
+        if (choose_color(app, app.detection_settings.crosshair_color)) {
+            mark_assist_dirty(app);
+            apply_assist_settings(app);
         }
         redraw = true;
-    }
-
-    if (app.session.stats().active) {
-        const float cap_seconds = app.settings.fps_cap > 0 ? 1.0F / static_cast<float>(app.settings.fps_cap) : 0.0F;
-        if (cap_seconds <= 0.0F ||
-            std::chrono::duration<float>(now - app.last_practice_paint).count() >= cap_seconds) {
-            app.last_practice_paint = now;
-            const Rect area = practice_canvas_rect(app);
-            app.session.advance(elapsed, static_cast<double>(std::max(1.0F, area.w)),
-                                static_cast<double>(std::max(1.0F, area.h)));
-            redraw = true;
-        }
     }
 
     const double overlay_interval = 1.0 / static_cast<double>(std::max(1, app.detection_settings.render_fps));
@@ -2363,19 +1749,17 @@ void build_ui(App& app) {
     app.started_at = jew::ui_now_seconds();
     app.last_tick = Clock::now();
     app.last_paint = Clock::now();
-    app.last_practice_paint = Clock::now();
     app.page_changed_at = app.started_at - 1.0;
 
     if (!std::filesystem::exists(app.config_path)) {
         std::string ignored;
-        aimtrainer::save_settings_atomic(app.config_path, app.settings, &ignored);
+        static_cast<void>(aimtrainer::save_settings_atomic(app.config_path, app.settings, &ignored));
     }
     if (!std::filesystem::exists(app.assist_config_path)) {
         std::string ignored;
-        aimtrainer::save_detection_settings_atomic(app.assist_config_path, app.detection_settings, &ignored);
+        static_cast<void>(aimtrainer::save_detection_settings_atomic(app.assist_config_path, app.detection_settings, &ignored));
     }
     refresh_assist_profiles(app);
-    refresh_practice_profiles(app);
     app.status_line = "Detection is stopped";
     app.status_tone = 0;
 
@@ -2458,17 +1842,11 @@ LRESULT CALLBACK MainProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam)
             TrackMouseEvent(&tracking);
             app->tracking = true;
         }
-        if (app->page == Page::Practice && app->practice_canvas.contains(app->input.x, app->input.y)) {
-            app->practice_cursor = {static_cast<double>(app->input.x - app->practice_canvas.x),
-                                    static_cast<double>(app->input.y - app->practice_canvas.y)};
-            app->practice_cursor_inside = true;
-        }
         InvalidateRect(hwnd, nullptr, FALSE);
         return 0;
     case WM_MOUSELEAVE:
         if (app != nullptr) {
             app->input.inside = false;
-            app->practice_cursor_inside = false;
             app->tracking = false;
             InvalidateRect(hwnd, nullptr, FALSE);
         }
@@ -2480,13 +1858,6 @@ LRESULT CALLBACK MainProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam)
         app->input.pressed = true;
         SetCapture(hwnd);
         SetFocus(hwnd);
-        if (app->page == Page::Practice && app->session.stats().active &&
-            app->practice_canvas.contains(app->input.x, app->input.y)) {
-            const auto result = app->session.click({static_cast<double>(app->input.x - app->practice_canvas.x),
-                                                    static_cast<double>(app->input.y - app->practice_canvas.y)});
-            app->status_line = result == aimtrainer::ClickResult::Hit ? "Hit" : "Miss";
-            app->status_tone = result == aimtrainer::ClickResult::Hit ? 1 : 0;
-        }
         InvalidateRect(hwnd, nullptr, FALSE);
         return 0;
     case WM_LBUTTONUP:
@@ -2608,42 +1979,42 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command_line, int show_
         return startup_error(L"Jewware could not register its main window.");
     }
 
-    App app(executable_directory());
-    if (smoke_test) {
-        const auto model_path = app.base_directory / L"models" /
-                                std::filesystem::path(app.detection_settings.model_name);
-        if (!std::filesystem::is_regular_file(app.assist_config_path)) {
-            jew::ui_shutdown();
-            return startup_error(L"The assist settings file is missing from the package.");
+    int exit_code = 0;
+    {
+        App app(executable_directory());
+        if (smoke_test) {
+            const auto model_path = app.base_directory / L"models" /
+                                    std::filesystem::path(app.detection_settings.model_name);
+            if (!std::filesystem::is_regular_file(app.assist_config_path)) {
+                return startup_error(L"The assist settings file is missing from the package.");
+            }
+            std::string inference_error;
+            if (!aimtrainer::run_model_inference_smoke_test(model_path, &inference_error)) {
+                const std::wstring message = L"CPU ONNX inference smoke test failed: " + widen_utf8(inference_error);
+                return startup_error(message.c_str());
+            }
         }
-        std::string inference_error;
-        if (!aimtrainer::run_model_inference_smoke_test(model_path, &inference_error)) {
-            const std::wstring message = L"CPU ONNX inference smoke test failed: " + widen_utf8(inference_error);
-            jew::ui_shutdown();
-            return startup_error(message.c_str());
+        HWND window = CreateWindowExW(0, window_class.lpszClassName, L"Jewware", WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
+                                      CW_USEDEFAULT, CW_USEDEFAULT, 1360, 900, nullptr, nullptr, instance, &app);
+        if (window == nullptr) {
+            return startup_error(L"Jewware could not create its main window.");
         }
-    }
-    HWND window = CreateWindowExW(0, window_class.lpszClassName, L"Jewware", WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
-                                  CW_USEDEFAULT, CW_USEDEFAULT, 1360, 900, nullptr, nullptr, instance, &app);
-    if (window == nullptr) {
-        jew::ui_shutdown();
-        return startup_error(L"Jewware could not create its main window.");
-    }
-    if (smoke_test && !smoke_test_windows_ready(app)) {
-        DestroyWindow(window);
-        jew::ui_shutdown();
-        return startup_error(L"The Jewware window or its drawing layer was not ready.");
-    }
-    ShowWindow(window, smoke_test ? SW_HIDE : show_command);
-    UpdateWindow(window);
-    if (smoke_test) PostMessageW(window, WM_CLOSE, 0, 0);
-    MSG message{};
-    while (GetMessageW(&message, nullptr, 0, 0) > 0) {
-        TranslateMessage(&message);
-        DispatchMessageW(&message);
+        if (smoke_test && !smoke_test_windows_ready(app)) {
+            DestroyWindow(window);
+            return startup_error(L"The Jewware window or its drawing layer was not ready.");
+        }
+        ShowWindow(window, smoke_test ? SW_HIDE : show_command);
+        UpdateWindow(window);
+        if (smoke_test) PostMessageW(window, WM_CLOSE, 0, 0);
+        MSG message{};
+        while (GetMessageW(&message, nullptr, 0, 0) > 0) {
+            TranslateMessage(&message);
+            DispatchMessageW(&message);
+        }
+        exit_code = static_cast<int>(message.wParam);
     }
     jew::ui_shutdown();
-    return static_cast<int>(message.wParam);
+    return exit_code;
 }
 
 
