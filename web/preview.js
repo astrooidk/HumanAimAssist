@@ -136,7 +136,7 @@
       var src = BACKGROUND_CANDIDATES[index++];
       var img = new Image();
       img.onload = function () {
-        el.style.backgroundImage = 'linear-gradient(180deg, rgba(6, 6, 9, .28), rgba(6, 6, 9, .46)), url("' + src + '")';
+        el.style.backgroundImage = 'url("' + src + '")';
         el.classList.add('has-image');
       };
       img.onerror = next;
@@ -424,24 +424,55 @@
 
   // ------------------------------------------------------------------ live stats
 
+  var teleShown = { fps: 0, inf: 0, ms: 0, det: 0, moves: 0, fail: 0 };
+  var teleIdle = true;
+  var teleRaf = 0;
+  var teleLast = 0;
+
+  function setTeleText(id, text, idle) {
+    var el = document.getElementById(id);
+    if (!el) return;
+    if (el.textContent !== text) el.textContent = text;
+    el.classList.toggle('idle', idle);
+  }
+
+  function tweenStep(ts) {
+    teleRaf = requestAnimationFrame(tweenStep);
+    if (teleIdle) { teleLast = 0; return; }
+    var dt = teleLast ? Math.min(0.05, (ts - teleLast) / 1000) : 0.016;
+    teleLast = ts;
+    var a = state.assist;
+    var k = 1 - Math.exp(-dt * 9.5);
+    teleShown.fps += (a.fps - teleShown.fps) * k;
+    teleShown.inf += (a.inf - teleShown.inf) * k;
+    teleShown.ms += (a.ms - teleShown.ms) * k;
+    teleShown.det += (a.det - teleShown.det) * k;
+    teleShown.moves += (a.moves - teleShown.moves) * k;
+    teleShown.fail += (0 - teleShown.fail) * k;
+    setTeleText('tCap', String(Math.round(teleShown.fps)), false);
+    setTeleText('tInf', String(Math.round(teleShown.inf)), false);
+    setTeleText('tLat', teleShown.ms.toFixed(1), false);
+    setTeleText('tDet', String(Math.round(teleShown.det)), false);
+    setTeleText('tMoves', String(Math.round(teleShown.moves)), false);
+    setTeleText('tFail', String(Math.round(teleShown.fail)), false);
+  }
+
+  function ensureTweenLoop() {
+    if (!teleRaf) teleRaf = requestAnimationFrame(tweenStep);
+  }
+
   function patchTelemetry() {
     var a = state.assist;
     var idle = a.phase === 'stopped' || a.phase === 'loading';
     var info = statusInfo();
-    var values = {
-      tCap: idle ? '\u2014' : String(Math.round(a.fps)),
-      tInf: idle ? '\u2014' : String(Math.round(a.inf)),
-      tLat: idle ? '\u2014' : a.ms.toFixed(1),
-      tDet: idle ? '\u2014' : String(a.det),
-      tMoves: idle ? '\u2014' : String(a.moves),
-      tFail: idle ? '\u2014' : '0'
-    };
-    Object.keys(values).forEach(function (id) {
-      var el = document.getElementById(id);
-      if (!el) return;
-      el.textContent = values[id];
-      el.classList.toggle('idle', idle);
-    });
+    teleIdle = idle;
+    if (idle) {
+      ['tCap', 'tInf', 'tLat', 'tDet', 'tMoves', 'tFail'].forEach(function (id) { setTeleText(id, '\u2014', true); });
+      teleShown = { fps: 0, inf: 0, ms: 0, det: 0, moves: 0, fail: 0 };
+    } else {
+      teleShown.fps = Math.min(teleShown.fps, a.fps + 20);
+      ensureTweenLoop();
+    }
     var move = $('#heroMovement');
     if (move) {
       move.textContent = a.aiming ? 'Tracking the target' : a.held ? 'Key held, no target' : 'Idle';
@@ -506,7 +537,12 @@
         if (bind === 'det.prediction_ms' && v > 0) state.lastPrediction = v;
         updateSliderNode(node, v, display);
         var valEl = root.querySelector('[data-val="' + bind + '"]');
-        if (valEl) valEl.textContent = fmtVal(display, v);
+        if (valEl) {
+          valEl.textContent = fmtVal(display, v);
+          valEl.classList.remove('bump');
+          void valEl.offsetWidth;
+          valEl.classList.add('bump');
+        }
         onSettingChanged();
       }
       function fromClientX(clientX) {
@@ -569,7 +605,12 @@
         var path = row.dataset.toggle;
         var next = !toggleState(path);
         var box = $('.check', row);
-        if (box) box.setAttribute('aria-checked', String(next));
+        if (box) {
+          box.setAttribute('aria-checked', String(next));
+          box.classList.remove('pop');
+          void box.offsetWidth;
+          box.classList.add('pop');
+        }
         applyToggle(path, next);
       }
       row.addEventListener('click', activate);
@@ -600,19 +641,52 @@
 
   // ------------------------------------------------------------------ navigation
 
+  var navPos = null;
+
+  function placeNavIndicator(animate) {
+    var nav = $('#cats');
+    var ind = nav && $('.cat-indicator', nav);
+    if (!ind) return;
+    var active = $('.cat[aria-current="page"]', nav);
+    if (!active) { ind.style.opacity = '0'; return; }
+    var target = { x: active.offsetLeft, y: active.offsetTop, w: active.offsetWidth, h: active.offsetHeight };
+    var from = animate ? navPos : null;
+    if (from && (from.x !== target.x || from.y !== target.y || from.w !== target.w || from.h !== target.h)) {
+      ind.classList.add('no-anim');
+      ind.style.width = from.w + 'px';
+      ind.style.height = from.h + 'px';
+      ind.style.transform = 'translate3d(' + from.x + 'px,' + from.y + 'px,0)';
+      ind.style.opacity = '1';
+      void ind.offsetWidth;
+      ind.classList.remove('no-anim');
+    } else if (!from && navPos === null) {
+      ind.classList.add('no-anim');
+    }
+    ind.style.width = target.w + 'px';
+    ind.style.height = target.h + 'px';
+    ind.style.transform = 'translate3d(' + target.x + 'px,' + target.y + 'px,0)';
+    ind.style.opacity = '1';
+    navPos = target;
+    if (ind.classList.contains('no-anim')) {
+      requestAnimationFrame(function () { ind.classList.remove('no-anim'); });
+    }
+  }
+
   function renderNav() {
     var nav = $('#cats');
     if (!nav) return;
     var q = state.search.trim().toLowerCase();
     var items = PAGES.filter(function (p) { return !q || p.label.toLowerCase().indexOf(q) >= 0; });
     if (!items.length) {
-      nav.innerHTML = '<div class="cats-empty">No pages match that search.</div>';
+      nav.innerHTML = '<span class="cat-indicator" aria-hidden="true"></span><div class="cats-empty">No pages match that search.</div>';
+      placeNavIndicator(false);
       return;
     }
-    nav.innerHTML = items.map(function (p) {
+    nav.innerHTML = '<span class="cat-indicator" aria-hidden="true"></span>' + items.map(function (p) {
       return '<button class="cat" type="button" data-nav="' + p.id + '"' + (p.id === state.page ? ' aria-current="page"' : '') + '>' +
         icon(p.icon, 17) + '<span>' + esc(p.label) + '</span></button>';
     }).join('');
+    placeNavIndicator(true);
   }
 
   function closeLayers() {
@@ -652,12 +726,6 @@
     var headMeta = $('#headMeta');
     if (headMeta) headMeta.textContent = 'Target: closest';
     renderPage();
-    if (animate) {
-      var page = $('#page');
-      page.classList.remove('enter');
-      void page.offsetWidth;
-      page.classList.add('enter');
-    }
     var scroll = $('#pageScroll');
     if (scroll) scroll.scrollTop = 0;
     refreshSticky();
@@ -1224,8 +1292,10 @@
       if (state.closed) { setClosed(false); return; }
     });
 
+    window.addEventListener('resize', function () { placeNavIndicator(false); });
     refreshStatus();
     patchTelemetry();
+    ensureTweenLoop();
   }
 
   if (document.readyState === 'loading') {
