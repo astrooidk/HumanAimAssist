@@ -21,10 +21,12 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#include <winternl.h>
 #include <d3d11.h>
 #include <dxgi1_2.h>
-#include <hidpi.h>
+#include <hidusage.h>
 #include <hidsdi.h>
+#include <hidpi.h>
 #include <setupapi.h>
 #include <wrl/client.h>
 
@@ -509,8 +511,11 @@ private:
                 attributes.Size = sizeof(attributes);
                 bool match = false;
                 if (HidD_GetAttributes(handle, &attributes)) {
-                    // PJRC Teensy RawHID
-                    if (attributes.VendorID == 0x16C0 && attributes.ProductID == 0x0487) match = true;
+                    // PJRC Teensy RawHID (0x0486) and the Serial+HID USB type (0x0487).
+                    if (attributes.VendorID == 0x16C0 &&
+                        (attributes.ProductID == 0x0486 || attributes.ProductID == 0x0487)) {
+                        match = true;
+                    }
                 }
                 if (!match) {
                     PHIDP_PREPARSED_DATA preparsed = nullptr;
