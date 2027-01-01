@@ -144,16 +144,13 @@
 
   function setBackgroundImage(src) {
     var image = $('#backdropImage');
-    var fill = $('#backdropFill');
     var backdrop = $('#backdrop');
     if (!image || !backdrop) return;
     if (src) {
       image.style.backgroundImage = 'url("' + src + '")';
-      if (fill) fill.style.backgroundImage = 'url("' + src + '")';
       backdrop.classList.add('has-image');
     } else {
       image.style.backgroundImage = '';
-      if (fill) fill.style.backgroundImage = '';
       backdrop.classList.remove('has-image');
     }
   }
