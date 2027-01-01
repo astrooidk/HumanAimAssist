@@ -49,11 +49,13 @@
 
   var FONTS = ['Poppins', 'Rajdhani', 'Bebas Neue', 'Orbitron', 'Space Grotesk', 'Playfair Display', 'Cinzel', 'Creepster', 'Pacifico', 'JetBrains Mono', 'Russo One'];
   var FONT_STORAGE = 'grief.font';
+  var SIDEBAR_STORAGE = 'grief.sidebar';
 
   var state = {
     page: 'assist',
     search: '',
     closed: false,
+    sidebarOpen: true,
     bg: { blur: 0, brightness: 100, dim: 0, zoom: 100 },
     ui: { font: 'Poppins' },
     det: Object.assign({}, DET_DEFAULTS),
@@ -206,6 +208,26 @@
       if (saved && FONTS.indexOf(saved) >= 0) state.ui.font = saved;
     } catch (err) { /* ignore */ }
     applyFont();
+  }
+
+  // ------------------------------------------------------------------ sidebar
+
+  function setSidebar(open, persist) {
+    state.sidebarOpen = !!open;
+    document.body.classList.toggle('sidebar-collapsed', !open);
+    var btn = $('#menuBtn');
+    if (btn) btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (persist) {
+      try { localStorage.setItem(SIDEBAR_STORAGE, open ? 'open' : 'closed'); } catch (err) { /* ignore */ }
+    }
+    requestAnimationFrame(function () { placeNavIndicator(false); });
+  }
+
+  function restoreSidebar() {
+    var saved = null;
+    try { saved = localStorage.getItem(SIDEBAR_STORAGE); } catch (err) { /* ignore */ }
+    var open = saved === 'open' ? true : saved === 'closed' ? false : window.innerWidth > 900;
+    setSidebar(open, false);
   }
 
   // ------------------------------------------------------------------ notifications
@@ -776,6 +798,7 @@
     var search = $('#search');
     if (search) search.value = '';
     closeLayers();
+    if (window.innerWidth <= 900 && state.sidebarOpen) setSidebar(false, true);
     renderAll(true);
   }
 
@@ -1291,6 +1314,7 @@
   function init() {
     restoreFont();
     restoreBackgroundSettings();
+    restoreSidebar();
     renderAll(false);
     loadBackdrop();
 
@@ -1313,6 +1337,10 @@
 
     var bellBtn = $('#bellBtn');
     if (bellBtn) bellBtn.addEventListener('click', function (e) { e.stopPropagation(); togglePanel(); });
+    var menuBtn = $('#menuBtn');
+    if (menuBtn) menuBtn.addEventListener('click', function () { setSidebar(!state.sidebarOpen, true); });
+    var sideScrim = $('#sideScrim');
+    if (sideScrim) sideScrim.addEventListener('click', function () { setSidebar(false, true); });
     var gearBtn = $('#gearBtn');
     if (gearBtn) gearBtn.addEventListener('click', function () { go('assist-settings'); });
     var statusLine = $('#statusLine');
@@ -1327,6 +1355,7 @@
       if (state.popup) { closePopup(); return; }
       if (state.dialog) { closeDialog(); return; }
       if (state.notificationsOpen) { closePanel(); return; }
+      if (window.innerWidth <= 900 && state.sidebarOpen) { setSidebar(false, true); return; }
       if (state.closed) { setClosed(false); return; }
     });
 

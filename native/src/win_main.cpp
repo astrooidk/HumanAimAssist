@@ -212,6 +212,7 @@ struct UiGlobals {
     float page_anim = 1.0F;
     float alpha = 1.0F;
     float offset_y = 0.0F;
+    float side_anim = 1.0F;
     float nav_y = 0.0F;
     float nav_h = 0.0F;
     float nav_anim = 0.0F;
@@ -1601,14 +1602,14 @@ float card_begin(PageCanvas& pc, float x, float y, float w, UiIcon icon, const c
     (void)w;
     (void)icon;
     (void)hint;
-    const float pad = sc(20.0F);
-    const float cy = y + sc(15.0F);
-    draw_text(pc.dl, g_ui.emphasis, 15.0F, ImVec2(x + pad, cy - sc(2.0F)), c_white(0.95F), title);
-    return cy + sc(26.0F);
+    const float pad = sc(22.0F);
+    const float cy = y + sc(18.0F);
+    draw_text(pc.dl, g_ui.emphasis, 15.0F, ImVec2(x + pad, cy - sc(1.0F)), c_white(0.96F), title);
+    return cy + sc(28.0F);
 }
 
 void card_end(PageCanvas& pc, float x, float top, float w, float content_bottom) {
-    pc.cards.push_back(PageCanvas::CardRect{ImVec2(x, top), ImVec2(x + w, content_bottom + sc(17.0F))});
+    pc.cards.push_back(PageCanvas::CardRect{ImVec2(x, top), ImVec2(x + w, content_bottom + sc(20.0F))});
 }
 
 void card_paint(PageCanvas& pc) {
@@ -1618,10 +1619,12 @@ void card_paint(PageCanvas& pc) {
         for (int layer = 3; layer >= 1; --layer) {
             const float grow = static_cast<float>(layer) * sc(3.0F);
             pc.dl->AddRectFilled(ImVec2(min.x - grow, min.y - grow * 0.3F), ImVec2(max.x + grow, max.y + grow),
-                                 c_black(0.045F), sc(9.0F) + grow);
+                                 c_black(0.035F), sc(13.0F) + grow);
         }
-        pc.dl->AddRectFilled(min, max, c_black(0.42F), sc(9.0F));
-        pc.dl->AddRect(min, max, c_white(0.065F), sc(9.0F), std::max(1.0F, sc(1.0F)));
+        pc.dl->AddRectFilled(min, max, c_black(0.42F), sc(13.0F));
+        pc.dl->AddRect(min, max, c_white(0.07F), sc(13.0F), std::max(1.0F, sc(1.0F)));
+        pc.dl->AddLine(ImVec2(min.x + sc(20.0F), min.y + sc(1.0F)), ImVec2(max.x - sc(20.0F), min.y + sc(1.0F)),
+                       c_white(0.06F), std::max(1.0F, sc(1.0F)));
     }
 }
 
@@ -1641,16 +1644,16 @@ bool ui_checkbox_row(PageCanvas& pc, float x, float& y, float w, const char* id,
     draw_text(pc.dl, g_ui.medium, 13.5F, ImVec2(x + sc(2.0F), y + (row_h - label_size.y) * 0.5F),
               c_white(enabled ? 0.88F : 0.40F), label);
     const float t = anim_on(id, value, 18.0F);
-    const float box = sc(22.0F) * (1.0F - 0.06F * press + 0.02F * std::sin(t * 3.14159F));
+    const float box = sc(21.0F) * (1.0F - 0.06F * press + 0.02F * std::sin(t * 3.14159F));
     const ImVec2 center(x + w - sc(11.0F), y + row_h * 0.5F);
     const ImVec2 bmin(center.x - box * 0.5F, center.y - box * 0.5F);
     const ImVec2 bmax(center.x + box * 0.5F, center.y + box * 0.5F);
     if (t > 0.01F) {
-        pc.dl->AddRectFilled(ImVec2(bmin.x - sc(6.0F), bmin.y - sc(6.0F)), ImVec2(bmax.x + sc(6.0F), bmax.y + sc(6.0F)),
-                             c_accent(0.16F * t), sc(10.0F));
+        pc.dl->AddRectFilled(ImVec2(bmin.x - sc(5.0F), bmin.y - sc(5.0F)), ImVec2(bmax.x + sc(5.0F), bmax.y + sc(5.0F)),
+                             c_accent(0.14F * t), sc(9.0F));
     }
-    pc.dl->AddRectFilled(bmin, bmax, mix_color(c_white(0.05F), c_accent(0.95F), t), sc(5.0F));
-    pc.dl->AddRect(bmin, bmax, mix_color(c_white(enabled ? 0.55F : 0.3F), c_white(0.36F), t), sc(5.0F),
+    pc.dl->AddRectFilled(bmin, bmax, mix_color(c_white(0.05F), c_accent(0.95F), t), sc(6.0F));
+    pc.dl->AddRect(bmin, bmax, mix_color(c_white(enabled ? 0.45F : 0.28F), c_white(0.36F), t), sc(6.0F),
                    std::max(1.0F, sc(1.5F)));
     if (t > 0.02F) {
         const ImVec2 pts[] = {ImVec2(center.x - box * 0.24F, center.y + box * 0.02F),
@@ -1682,14 +1685,14 @@ bool ui_slider(PageCanvas& pc, float x, float& y, float w, const char* id, const
               c_white(enabled ? 0.88F : 0.42F), label);
     const std::string value_text = format_value(value, decimals, unit, zero_text);
     const ImVec2 vs = text_measure(g_ui.mono, 12.0F, value_text);
-    const float box_w = std::max(sc(58.0F), vs.x + sc(18.0F));
+    const float box_w = std::max(sc(60.0F), vs.x + sc(20.0F));
     const float box_h = sc(24.0F);
     const ImVec2 bmin(x + w - box_w, y + (top_h - box_h) * 0.5F);
     const ImVec2 bmax(x + w, bmin.y + box_h);
-    pc.dl->AddRectFilled(bmin, bmax, c_white(0.06F), sc(4.0F));
-    pc.dl->AddRect(bmin, bmax, c_white(0.07F), sc(4.0F), std::max(1.0F, sc(1.0F)));
-    draw_text_centered(pc.dl, g_ui.mono, 12.0F, ImVec2((bmin.x + bmax.x) * 0.5F, (bmin.y + bmax.y) * 0.5F),
-                       c_white(enabled ? 0.86F : 0.45F), value_text);
+    pc.dl->AddRectFilled(bmin, bmax, c_white(0.05F), sc(7.0F));
+    pc.dl->AddRect(bmin, bmax, c_white(0.065F), sc(7.0F), std::max(1.0F, sc(1.0F)));
+    draw_text_centered(pc.dl, g_ui.mono, 11.5F, ImVec2((bmin.x + bmax.x) * 0.5F, (bmin.y + bmax.y) * 0.5F),
+                       c_white(enabled ? 0.85F : 0.45F), value_text);
     const float track_y = y + top_h + sc(7.0F);
     ImGui::SetCursorScreenPos(ImVec2(x, track_y - sc(5.0F)));
     ImGui::PushID(id);
@@ -1717,8 +1720,8 @@ bool ui_slider(PageCanvas& pc, float x, float& y, float w, const char* id, const
                              sc(2.0F));
     }
     const float hot = anim_on((std::string(id) + "_thumb").c_str(), (hovered || active) && enabled, 18.0F);
-    const float thumb_r = sc(7.0F) * (1.0F + 0.16F * hot + 0.05F * (active ? 1.0F : 0.0F));
-    pc.dl->AddCircleFilled(ImVec2(fill_x, center_y), thumb_r + sc(6.0F), c_accent(0.14F + 0.08F * hot), 24);
+    const float thumb_r = sc(7.0F) * (1.0F + 0.15F * hot + 0.05F * (active ? 1.0F : 0.0F));
+    pc.dl->AddCircleFilled(ImVec2(fill_x, center_y), thumb_r + sc(4.0F), c_accent(0.12F + 0.08F * hot), 24);
     pc.dl->AddCircleFilled(ImVec2(fill_x, center_y), thumb_r, c_accent2(enabled ? 1.0F : 0.5F), 24);
     y += top_h + sc(7.0F) + track_h + sc(8.0F);
     return changed;
@@ -1726,12 +1729,12 @@ bool ui_slider(PageCanvas& pc, float x, float& y, float w, const char* id, const
 
 bool ui_pick_row(PageCanvas& pc, float x, float& y, float w, const char* id, const char* label,
                  const std::string& preview, const char* const* items, int item_count, int& index, bool enabled) {
-    const float row_h = sc(42.0F);
-    const float box_h = sc(32.0F);
-    const float box_w = std::min(sc(196.0F), w * 0.64F);
+    const float row_h = sc(44.0F);
+    const float box_h = sc(36.0F);
+    const float box_w = std::min(sc(200.0F), w * 0.64F);
     const ImVec2 label_size = text_measure(g_ui.medium, 13.5F, label);
     draw_text(pc.dl, g_ui.medium, 13.5F, ImVec2(x + sc(2.0F), y + (row_h - label_size.y) * 0.5F),
-              c_white(enabled ? 0.88F : 0.42F), label);
+              c_white(enabled ? 0.84F : 0.42F), label);
     const ImVec2 bmin(x + w - box_w, y + (row_h - box_h) * 0.5F);
     const ImVec2 bmax(x + w, bmin.y + box_h);
     ImGui::SetCursorScreenPos(bmin);
@@ -1740,8 +1743,8 @@ bool ui_pick_row(PageCanvas& pc, float x, float& y, float w, const char* id, con
     const bool hovered = ImGui::IsItemHovered();
     ImGui::PopID();
     const float hot = anim_on((std::string(id) + "_pick").c_str(), hovered && enabled, 16.0F);
-    pc.dl->AddRectFilled(bmin, bmax, c_black(0.36F + 0.08F * hot), sc(4.0F));
-    pc.dl->AddRect(bmin, bmax, mix_color(c_white(0.06F), c_accent(0.55F), hot), sc(4.0F), std::max(1.0F, sc(1.0F)));
+    pc.dl->AddRectFilled(bmin, bmax, c_black(0.30F + 0.08F * hot), sc(9.0F));
+    pc.dl->AddRect(bmin, bmax, mix_color(c_white(0.065F), c_accent(0.55F), hot), sc(9.0F), std::max(1.0F, sc(1.0F)));
     draw_text_centered(pc.dl, g_ui.medium, 12.5F,
                        ImVec2((bmin.x + bmax.x) * 0.5F, (bmin.y + bmax.y) * 0.5F),
                        c_white(enabled ? 0.86F : 0.45F), preview);
@@ -1813,10 +1816,10 @@ bool ui_button_at(PageCanvas& pc, float x, float y, float w, float h, const char
     }
     if (kind == 1 && enabled) {
         pc.dl->AddRectFilled(ImVec2(bmin.x, bmin.y + sc(3.0F)), ImVec2(bmax.x, bmax.y + sc(4.0F)),
-                             c_accent(0.20F + 0.10F * hot), sc(5.0F));
+                             c_accent(0.20F + 0.10F * hot), sc(9.0F));
     }
-    pc.dl->AddRectFilled(bmin, bmax, bg, sc(5.0F));
-    pc.dl->AddRect(bmin, bmax, border, sc(5.0F), std::max(1.0F, sc(1.0F)));
+    pc.dl->AddRectFilled(bmin, bmax, bg, sc(9.0F));
+    pc.dl->AddRect(bmin, bmax, border, sc(9.0F), std::max(1.0F, sc(1.0F)));
     const ImVec2 ts = text_measure(g_ui.medium, 12.5F, label);
     (void)icon;
     const float start_x = (bmin.x + bmax.x) * 0.5F - ts.x * 0.5F;
@@ -1826,7 +1829,7 @@ bool ui_button_at(PageCanvas& pc, float x, float y, float w, float h, const char
 
 bool ui_button_row_item(PageCanvas& pc, float x, float& y, float w, const char* id, const char* label, int kind,
                         bool enabled, UiIcon icon = UiIcon::None) {
-    const float h = sc(34.0F);
+    const float h = sc(36.0F);
     const bool clicked = ui_button_at(pc, x, y, w, h, id, label, kind, enabled, icon);
     y += h;
     return clicked;
@@ -1843,11 +1846,11 @@ void ui_value_row(PageCanvas& pc, float x, float& y, float w, const char* label,
     const float box_h = sc(24.0F);
     const ImVec2 bmin(x + w - box_w, y + (row_h - box_h) * 0.5F);
     const ImVec2 bmax(x + w, bmin.y + box_h);
-    const ImU32 border = tone == 1 ? c_accent(0.5F) : c_white(0.07F);
-    pc.dl->AddRectFilled(bmin, bmax, c_white(0.06F), sc(4.0F));
-    pc.dl->AddRect(bmin, bmax, border, sc(4.0F), std::max(1.0F, sc(1.0F)));
-    const ImU32 text_color = tone == 0 ? c_white(0.40F) : tone == 1 ? c_accent2(0.95F) : c_white(0.86F);
-    draw_text_centered(pc.dl, g_ui.mono, 12.0F, ImVec2((bmin.x + bmax.x) * 0.5F, (bmin.y + bmax.y) * 0.5F),
+    const ImU32 border = tone == 1 ? c_accent(0.5F) : c_white(0.065F);
+    pc.dl->AddRectFilled(bmin, bmax, c_white(0.05F), sc(7.0F));
+    pc.dl->AddRect(bmin, bmax, border, sc(7.0F), std::max(1.0F, sc(1.0F)));
+    const ImU32 text_color = tone == 0 ? c_white(0.40F) : tone == 1 ? c_accent2(0.95F) : c_white(0.85F);
+    draw_text_centered(pc.dl, g_ui.mono, 11.5F, ImVec2((bmin.x + bmax.x) * 0.5F, (bmin.y + bmax.y) * 0.5F),
                        text_color, value);
     y += row_h;
 }
@@ -1898,11 +1901,12 @@ bool ui_text_input(PageCanvas& pc, float x, float& y, float w, const char* id, c
     ImGui::PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0.0F, 0.0F, 0.0F, 0.50F));
     ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(1.0F, 1.0F, 1.0F, 0.08F));
     ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.95F, 0.95F, 0.97F, 1.0F));
-    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(sc(11.0F), sc(9.0F)));
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(sc(12.0F), sc(9.0F)));
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, sc(9.0F));
     ImGui::PushFont(g_ui.regular, 0.0F);
     const bool changed = ImGui::InputTextWithHint("##field", hint, buffer, capacity);
     ImGui::PopFont();
-    ImGui::PopStyleVar();
+    ImGui::PopStyleVar(2);
     ImGui::PopStyleColor(5);
     ImGui::PopID();
     y += sc(37.0F) + sc(9.0F);
@@ -1946,7 +1950,7 @@ void draw_assist_page(App& app, PageCanvas& pc, float left_x, float& left_y, flo
                       float col_w) {
     auto& settings = app.detection_settings;
     const auto& status = app.status;
-    const float padx = sc(20.0F);
+    const float padx = sc(22.0F);
     const float inner_w = col_w - padx * 2.0F;
 
     // ---- Left: General
@@ -1975,17 +1979,17 @@ void draw_assist_page(App& app, PageCanvas& pc, float left_x, float& left_y, flo
         const float gap = sc(8.0F);
         const float bw = (inner_w - gap) * 0.5F;
         const bool pause_enabled = status.running;
-        if (ui_button_at(pc, left_x + padx, cy, bw, sc(34.0F), "assist_pause", status.paused ? "Resume" : "Pause", 0,
+        if (ui_button_at(pc, left_x + padx, cy, bw, sc(36.0F), "assist_pause", status.paused ? "Resume" : "Pause", 0,
                          pause_enabled, status.paused ? UiIcon::Play : UiIcon::Pause)) {
             toggle_assist_pause(app);
         }
-        if (ui_button_at(pc, left_x + padx + bw + gap, cy, bw, sc(34.0F), "assist_stop", "Stop", 0, status.running,
+        if (ui_button_at(pc, left_x + padx + bw + gap, cy, bw, sc(36.0F), "assist_stop", "Stop", 0, status.running,
                          UiIcon::Stop)) {
             stop_assist(app);
         }
-        cy += sc(34.0F);
+        cy += sc(36.0F);
         card_end(pc, left_x, y, col_w, cy);
-        left_y = y + (cy + sc(17.0F) - y) + sc(14.0F);
+        left_y = y + (cy + sc(20.0F) - y) + sc(16.0F);
     }
 
     // ---- Left: Activation
@@ -2014,7 +2018,7 @@ void draw_assist_page(App& app, PageCanvas& pc, float left_x, float& left_y, flo
             commit_assist(app);
         }
         card_end(pc, left_x, y, col_w, cy);
-        left_y = cy + sc(17.0F) + sc(14.0F);
+        left_y = cy + sc(20.0F) + sc(16.0F);
     }
 
     // ---- Left: Prediction
@@ -2042,7 +2046,7 @@ void draw_assist_page(App& app, PageCanvas& pc, float left_x, float& left_y, flo
             commit_assist(app);
         }
         card_end(pc, left_x, y, col_w, cy);
-        left_y = cy + sc(17.0F) + sc(14.0F);
+        left_y = cy + sc(20.0F) + sc(16.0F);
     }
 
     // ---- Left: Telemetry
@@ -2082,7 +2086,7 @@ void draw_assist_page(App& app, PageCanvas& pc, float left_x, float& left_y, flo
                         "Cursor movement only happens while the activation key is held. Releasing the key, pressing pause or choosing Stop stops movement at once. DirectX capture sees fullscreen games; use the Teensy mouse bridge or run as administrator if a game ignores synthetic input. No automatic clicks, no hidden input methods, no anti-cheat bypass.",
                         11.5F, c_white(0.42F));
         card_end(pc, left_x, y, col_w, cy);
-        left_y = cy + sc(17.0F) + sc(14.0F);
+        left_y = cy + sc(20.0F) + sc(16.0F);
     }
 
     // ---- Right: FOV / Aim range
@@ -2119,7 +2123,7 @@ void draw_assist_page(App& app, PageCanvas& pc, float left_x, float& left_y, flo
             commit_assist(app);
         }
         card_end(pc, right_x, y, col_w, cy);
-        right_y = cy + sc(17.0F) + sc(14.0F);
+        right_y = cy + sc(20.0F) + sc(16.0F);
     }
 
     // ---- Right: Accuracy
@@ -2167,7 +2171,7 @@ void draw_assist_page(App& app, PageCanvas& pc, float left_x, float& left_y, flo
         const std::string note = calibration_note(app);
         ui_wrapped_text(pc, right_x + padx, cy, inner_w, note, 11.5F, c_white(0.42F));
         card_end(pc, right_x, y, col_w, cy);
-        right_y = cy + sc(17.0F) + sc(14.0F);
+        right_y = cy + sc(20.0F) + sc(16.0F);
     }
 
     // ---- Right: Target selection
@@ -2200,14 +2204,14 @@ void draw_assist_page(App& app, PageCanvas& pc, float left_x, float& left_y, flo
                         "Holding the activation key locks the closest detected target and moves the mouse onto it; releasing it stops movement at once.",
                         11.5F, c_white(0.42F));
         card_end(pc, right_x, y, col_w, cy);
-        right_y = cy + sc(17.0F) + sc(14.0F);
+        right_y = cy + sc(20.0F) + sc(16.0F);
     }
 }
 
 void draw_settings_page(App& app, PageCanvas& pc, float left_x, float& left_y, float right_x, float& right_y,
                         float col_w) {
     auto& settings = app.detection_settings;
-    const float padx = sc(20.0F);
+    const float padx = sc(22.0F);
     const float inner_w = col_w - padx * 2.0F;
 
     // ---- Left: Capture region
@@ -2231,7 +2235,7 @@ void draw_settings_page(App& app, PageCanvas& pc, float left_x, float& left_y, f
             }
         }
         card_end(pc, left_x, y, col_w, cy);
-        left_y = cy + sc(17.0F) + sc(14.0F);
+        left_y = cy + sc(20.0F) + sc(16.0F);
     }
 
     // ---- Left: Cursor response
@@ -2302,7 +2306,7 @@ void draw_settings_page(App& app, PageCanvas& pc, float left_x, float& left_y, f
         }
         ui_wrapped_text(pc, left_x + padx, cy, inner_w, gain, 11.5F, c_white(0.42F));
         card_end(pc, left_x, y, col_w, cy);
-        left_y = cy + sc(17.0F) + sc(14.0F);
+        left_y = cy + sc(20.0F) + sc(16.0F);
     }
 
     // ---- Left: Keys
@@ -2322,7 +2326,7 @@ void draw_settings_page(App& app, PageCanvas& pc, float left_x, float& left_y, f
             commit_assist(app);
         }
         card_end(pc, left_x, y, col_w, cy);
-        left_y = cy + sc(17.0F) + sc(14.0F);
+        left_y = cy + sc(20.0F) + sc(16.0F);
     }
 
     // ---- Right: Font
@@ -2353,7 +2357,7 @@ void draw_settings_page(App& app, PageCanvas& pc, float left_x, float& left_y, f
                         std::to_string(g_font_sets.size()) + " fonts are ready to use. The choice is saved with your settings.",
                         11.5F, c_white(0.42F));
         card_end(pc, right_x, y, col_w, cy);
-        right_y = cy + sc(17.0F) + sc(14.0F);
+        right_y = cy + sc(20.0F) + sc(16.0F);
     }
 
     // ---- Right: Background
@@ -2387,7 +2391,7 @@ void draw_settings_page(App& app, PageCanvas& pc, float left_x, float& left_y, f
                         "The background image stays the same; blur, brightness, dim and zoom are saved with your settings.",
                         11.5F, c_white(0.42F));
         card_end(pc, right_x, y, col_w, cy);
-        right_y = cy + sc(17.0F) + sc(14.0F);
+        right_y = cy + sc(20.0F) + sc(16.0F);
     }
 
     // ---- Right: Target selection
@@ -2422,7 +2426,7 @@ void draw_settings_page(App& app, PageCanvas& pc, float left_x, float& left_y, f
             commit_assist(app);
         });
         card_end(pc, right_x, y, col_w, cy);
-        right_y = cy + sc(17.0F) + sc(14.0F);
+        right_y = cy + sc(20.0F) + sc(16.0F);
     }
 
     // ---- Right: Overlay & crosshair
@@ -2472,13 +2476,13 @@ void draw_settings_page(App& app, PageCanvas& pc, float left_x, float& left_y, f
             }
         }
         card_end(pc, right_x, y, col_w, cy);
-        right_y = cy + sc(17.0F) + sc(14.0F);
+        right_y = cy + sc(20.0F) + sc(16.0F);
     }
 }
 
 void draw_profiles_page(App& app, PageCanvas& pc, float left_x, float& left_y, float right_x, float& right_y,
                         float col_w) {
-    const float padx = sc(20.0F);
+    const float padx = sc(22.0F);
     const float inner_w = col_w - padx * 2.0F;
 
     // ---- Left: saved profiles
@@ -2526,7 +2530,7 @@ void draw_profiles_page(App& app, PageCanvas& pc, float left_x, float& left_y, f
             cy -= sc(3.0F);
         }
         card_end(pc, left_x, y, col_w, cy);
-        left_y = cy + sc(17.0F) + sc(14.0F);
+        left_y = cy + sc(20.0F) + sc(16.0F);
     }
 
     // ---- Right: store or apply
@@ -2539,7 +2543,7 @@ void draw_profiles_page(App& app, PageCanvas& pc, float left_x, float& left_y, f
                       sizeof(app.profile_game), "e.g. cs2.exe");
         const float gap = sc(8.0F);
         const float half = (inner_w - gap) * 0.5F;
-        const float h = sc(34.0F);
+        const float h = sc(36.0F);
         const bool has_selection = !app.assist_profile_selected.empty();
         if (ui_button_at(pc, right_x + padx, cy, half, h, "profile_bind", "Bind", 0, has_selection)) {
             assist_profile_bind(app);
@@ -2563,7 +2567,7 @@ void draw_profiles_page(App& app, PageCanvas& pc, float left_x, float& left_y, f
                         "A profile keeps capture region, target selection, cursor response, keys and overlay settings together. Enter a game process such as cs2.exe and choose Save as (or Bind) so auto-switch loads this profile when that game is in front. Loading asks before replacing unsaved edits.",
                         11.5F, c_white(0.42F));
         card_end(pc, right_x, y, col_w, cy);
-        right_y = cy + sc(17.0F) + sc(14.0F);
+        right_y = cy + sc(20.0F) + sc(16.0F);
     }
 }
 
@@ -2618,23 +2622,47 @@ void draw_background(App& app, ImDrawList* dl, ImVec2 size) {
     if (dim > 0.001F) dl->AddRectFilled(ImVec2(0.0F, 0.0F), size, c_black(dim));
 }
 
+float side_w_now() { return sc(268.0F) * g_ui.side_anim; }
+
+void toggle_sidebar(App& app) {
+    app.detection_settings.sidebar_open = !app.detection_settings.sidebar_open;
+    std::string error;
+    static_cast<void>(aimtrainer::save_detection_settings_atomic(app.assist_config_path, app.detection_settings, &error));
+}
+
 void draw_sidebar(App& app, ImDrawList* dl, ImVec2 size) {
+    if (g_ui.side_anim <= 0.002F) return;
     const ImVec2 mouse = ImGui::GetIO().MousePos;
-    const float side_w = sc(268.0F);
-    const ImU32 left_color = IM_COL32(9, 9, 12, 226);
-    const ImU32 right_color = IM_COL32(14, 14, 19, 154);
-    dl->AddRectFilledMultiColor(ImVec2(0.0F, 0.0F), ImVec2(side_w, size.y), left_color, right_color, right_color, left_color);
-    dl->AddLine(ImVec2(side_w - sc(0.5F), 0.0F), ImVec2(side_w - sc(0.5F), size.y), c_white(0.065F), std::max(1.0F, sc(1.0F)));
+    const float full_w = sc(268.0F);
+    const float side_w = full_w * g_ui.side_anim;
+    const bool interactive = g_ui.side_anim > 0.985F;
+    dl->PushClipRect(ImVec2(0.0F, 0.0F), ImVec2(side_w, size.y), true);
+    const ImU32 left_color = IM_COL32(9, 9, 12, 220);
+    const ImU32 right_color = IM_COL32(11, 11, 15, 186);
+    dl->AddRectFilledMultiColor(ImVec2(0.0F, 0.0F), ImVec2(full_w, size.y), left_color, right_color, right_color, left_color);
+    dl->AddLine(ImVec2(full_w - sc(0.5F), 0.0F), ImVec2(full_w - sc(0.5F), size.y), c_white(0.07F), std::max(1.0F, sc(1.0F)));
+
     // Brand
-    draw_text(dl, g_ui.emphasis, 21.0F, ImVec2(sc(21.0F), sc(20.0F)), c_white(0.97F), "Grief");
-    draw_text(dl, g_ui.medium, 10.5F, ImVec2(sc(22.0F), sc(47.0F)), c_white(0.42F), "Beta");
-    draw_text(dl, g_ui.medium, 11.0F, ImVec2(sc(21.0F), sc(88.0F)), c_white(0.40F), "Category");
+    draw_text(dl, g_ui.emphasis, 25.0F, ImVec2(sc(22.0F), sc(22.0F)), c_white(0.97F), "Grief");
+    {
+        const char* badge = "Beta";
+        const ImVec2 bs = text_measure(g_ui.medium, 9.5F, badge);
+        const float bw = bs.x + sc(16.0F);
+        const float bh = bs.y + sc(7.0F);
+        const ImVec2 bmin(sc(23.0F), sc(58.0F));
+        const ImVec2 bmax(bmin.x + bw, bmin.y + bh);
+        dl->AddRectFilled(bmin, bmax, c_white(0.05F), bh * 0.5F);
+        dl->AddRect(bmin, bmax, c_white(0.09F), bh * 0.5F, std::max(1.0F, sc(1.0F)));
+        draw_text_centered(dl, g_ui.medium, 9.5F, ImVec2((bmin.x + bmax.x) * 0.5F, (bmin.y + bmax.y) * 0.5F),
+                           c_white(0.58F), badge);
+    }
+    draw_text(dl, g_ui.medium, 10.0F, ImVec2(sc(23.0F), sc(102.0F)), c_white(0.34F), "Menu");
 
     // Navigation
-    float item_y = sc(110.0F);
-    const float item_h = sc(42.0F);
-    const float item_x = sc(8.0F);
-    const float item_w = side_w - sc(20.0F);
+    float item_y = sc(126.0F);
+    const float item_h = sc(44.0F);
+    const float item_x = sc(10.0F);
+    const float item_w = full_w - sc(20.0F);
     float active_y = item_y;
     float active_h = item_h;
     bool has_active = false;
@@ -2650,7 +2678,7 @@ void draw_sidebar(App& app, ImDrawList* dl, ImVec2 size) {
             active_h = item_h;
             has_active = true;
         }
-        cursor += item_h + sc(3.0F);
+        cursor += item_h + sc(4.0F);
     }
     if (!g_ui.instant_anim) {
         if (!g_ui.nav_ready) {
@@ -2666,9 +2694,12 @@ void draw_sidebar(App& app, ImDrawList* dl, ImVec2 size) {
     anim_to(g_ui.nav_y, active_y, 18.0F);
     anim_to(g_ui.nav_h, active_h, 18.0F);
     if (has_active) {
-        dl->AddRectFilled(ImVec2(item_x, g_ui.nav_y), ImVec2(item_x + item_w, g_ui.nav_y + g_ui.nav_h), c_white(0.11F), sc(5.0F));
-        dl->AddRect(ImVec2(item_x, g_ui.nav_y), ImVec2(item_x + item_w, g_ui.nav_y + g_ui.nav_h), c_white(0.07F), sc(5.0F), std::max(1.0F, sc(1.0F)));
-        dl->AddRectFilled(ImVec2(item_x, g_ui.nav_y + sc(9.0F)), ImVec2(item_x + sc(2.5F), g_ui.nav_y + g_ui.nav_h - sc(9.0F)), c_accent2(0.95F), sc(2.0F));
+        const ImVec2 nmin(item_x, g_ui.nav_y);
+        const ImVec2 nmax(item_x + item_w, g_ui.nav_y + g_ui.nav_h);
+        dl->AddRectFilled(nmin, nmax, c_white(0.075F), sc(10.0F));
+        dl->AddRect(nmin, nmax, c_white(0.065F), sc(10.0F), std::max(1.0F, sc(1.0F)));
+        dl->AddRectFilled(ImVec2(item_x + sc(0.5F), g_ui.nav_y + sc(10.0F)),
+                          ImVec2(item_x + sc(3.0F), g_ui.nav_y + g_ui.nav_h - sc(10.0F)), c_accent2(0.95F), sc(2.0F));
     }
     float cy = item_y;
     for (int index = 0; index < kPageCount; ++index) {
@@ -2676,82 +2707,110 @@ void draw_sidebar(App& app, ImDrawList* dl, ImVec2 size) {
         const char* label = page_title(page);
         if (!matches_search(label, app.search)) continue;
         const bool selected = page == app.page;
-        ImGui::SetCursorScreenPos(ImVec2(item_x, cy));
-        ImGui::PushID(static_cast<int>(page) + 400);
-        ImGui::InvisibleButton("##nav", ImVec2(item_w, item_h));
-        const bool hovered = ImGui::IsItemHovered();
-        const bool clicked = ImGui::IsItemClicked();
-        ImGui::PopID();
+        bool hovered = false;
+        bool clicked = false;
+        if (interactive) {
+            ImGui::SetCursorScreenPos(ImVec2(item_x, cy));
+            ImGui::PushID(static_cast<int>(page) + 400);
+            ImGui::InvisibleButton("##nav", ImVec2(item_w, item_h));
+            hovered = ImGui::IsItemHovered();
+            clicked = ImGui::IsItemClicked();
+            ImGui::PopID();
+        }
         const float hot = anim_on((std::string("nav_") + label).c_str(), hovered, 16.0F);
         if (!selected && hot > 0.001F) {
-            dl->AddRectFilled(ImVec2(item_x, cy), ImVec2(item_x + item_w, cy + item_h), c_white(0.05F * hot), sc(5.0F));
+            dl->AddRectFilled(ImVec2(item_x, cy), ImVec2(item_x + item_w, cy + item_h), c_white(0.04F * hot), sc(10.0F));
         }
-        const ImVec2 ts = text_measure(g_ui.medium, 14.5F, label);
-        draw_text(dl, selected ? g_ui.emphasis : g_ui.medium, 14.5F,
-                  ImVec2(item_x + sc(16.0F), cy + (item_h - ts.y) * 0.5F),
+        const ImVec2 ts = text_measure(g_ui.medium, 14.0F, label);
+        draw_text(dl, selected ? g_ui.emphasis : g_ui.medium, 14.0F,
+                  ImVec2(item_x + sc(15.0F), cy + (item_h - ts.y) * 0.5F),
                   selected ? c_white(1.0F) : c_white(0.56F + 0.34F * hot), label);
-        cy += item_h + sc(3.0F);
+        cy += item_h + sc(4.0F);
         if (clicked) go_to(app, page);
     }
     if (!any_match) {
-        draw_text(dl, g_ui.medium, 12.0F, ImVec2(sc(20.0F), item_y + sc(6.0F)), c_white(0.42F), "No pages match that search.");
+        draw_text(dl, g_ui.medium, 12.0F, ImVec2(sc(22.0F), item_y + sc(6.0F)), c_white(0.42F), "No pages match that search.");
     }
 
     // Bottom: search
     const float search_y = size.y - sc(54.0F);
-    ImGui::SetCursorScreenPos(ImVec2(sc(18.0F), search_y));
-    ImGui::PushID("sidebar_search");
-    ImGui::SetNextItemWidth(sc(216.0F));
-    ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.0F, 0.0F, 0.0F, 0.30F));
-    ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0.0F, 0.0F, 0.0F, 0.36F));
-    ImGui::PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0.0F, 0.0F, 0.0F, 0.40F));
-    ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(1.0F, 1.0F, 1.0F, 0.07F));
-    ImGui::PushStyleColor(ImGuiCol_TextDisabled, ImVec4(1.0F, 1.0F, 1.0F, 0.24F));
-    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(sc(9.0F), sc(7.0F)));
-    ImGui::PushFont(g_ui.regular, 0.0F);
-    ImGui::InputTextWithHint("##search", "Search pages", app.search, sizeof(app.search));
-    ImGui::PopFont();
-    ImGui::PopStyleVar();
-    ImGui::PopStyleColor(5);
-    ImGui::PopID();
+    if (interactive) {
+        ImGui::SetCursorScreenPos(ImVec2(sc(16.0F), search_y));
+        ImGui::PushID("sidebar_search");
+        ImGui::SetNextItemWidth(full_w - sc(32.0F));
+        ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.0F, 0.0F, 0.0F, 0.28F));
+        ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0.0F, 0.0F, 0.0F, 0.34F));
+        ImGui::PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0.0F, 0.0F, 0.0F, 0.38F));
+        ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(1.0F, 1.0F, 1.0F, 0.065F));
+        ImGui::PushStyleColor(ImGuiCol_TextDisabled, ImVec4(1.0F, 1.0F, 1.0F, 0.24F));
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(sc(12.0F), sc(9.0F)));
+        ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, sc(10.0F));
+        ImGui::PushFont(g_ui.regular, 0.0F);
+        ImGui::InputTextWithHint("##search", "Search pages", app.search, sizeof(app.search));
+        ImGui::PopFont();
+        ImGui::PopStyleVar(2);
+        ImGui::PopStyleColor(5);
+        ImGui::PopID();
+    } else {
+        const ImVec2 smin(sc(16.0F), search_y);
+        const ImVec2 smax(full_w - sc(16.0F), search_y + sc(38.0F));
+        dl->AddRectFilled(smin, smax, IM_COL32(0, 0, 0, 71), sc(10.0F));
+        dl->AddRect(smin, smax, c_white(0.065F), sc(10.0F), std::max(1.0F, sc(1.0F)));
+        draw_text(dl, g_ui.regular, 12.5F, ImVec2(smin.x + sc(12.0F), smin.y + sc(11.0F)), c_white(0.24F), "Search pages");
+    }
+    dl->PopClipRect();
     (void)mouse;
 }
 
 void draw_header(App& app, ImDrawList* dl, ImVec2 size) {
-    const float side_w = sc(268.0F);
-    const float left = side_w + sc(30.0F);
-    draw_text(dl, g_ui.medium, 11.5F, ImVec2(left, sc(15.0F)), c_white(0.40F), "Grief");
-    const float breadcrumb = text_measure(g_ui.medium, 11.5F, "Grief").x;
-    draw_text(dl, g_ui.medium, 11.5F, ImVec2(left + breadcrumb + sc(10.0F), sc(15.0F)), c_white(0.68F), page_title(app.page));
-
-    draw_text(dl, g_ui.emphasis, 26.0F, ImVec2(left, sc(36.0F)), c_white(0.97F), page_title(app.page));
+    const float side_w = side_w_now();
+    const float left = side_w + sc(64.0F);
+    draw_text(dl, g_ui.emphasis, 23.0F, ImVec2(left, sc(14.0F)), c_white(0.97F), page_title(app.page));
 
     // Close button
     {
-        const ImVec2 cmin(size.x - sc(44.0F), sc(10.0F));
+        const ImVec2 cmin(size.x - sc(48.0F), sc(12.0F));
         ImGui::SetCursorScreenPos(cmin);
         ImGui::InvisibleButton("window_close", ImVec2(sc(32.0F), sc(32.0F)));
         const bool hovered = ImGui::IsItemHovered();
         const bool clicked = ImGui::IsItemClicked();
         const float hot = anim_on("window_close_hover", hovered, 18.0F);
-        if (hot > 0.001F) dl->AddRectFilled(cmin, ImVec2(cmin.x + sc(32.0F), cmin.y + sc(32.0F)), c_white(0.08F * hot), sc(5.0F));
-        draw_ui_icon(dl, UiIcon::Close, ImVec2(cmin.x + sc(16.0F), cmin.y + sc(16.0F)), sc(16.0F), c_white(0.72F + 0.26F * hot));
+        if (hot > 0.001F) dl->AddRectFilled(cmin, ImVec2(cmin.x + sc(32.0F), cmin.y + sc(32.0F)), c_white(0.07F * hot), sc(9.0F));
+        draw_ui_icon(dl, UiIcon::Close, ImVec2(cmin.x + sc(16.0F), cmin.y + sc(16.0F)), sc(16.0F), c_white(0.66F + 0.3F * hot));
         if (clicked && app.window != nullptr) PostMessageW(app.window, WM_CLOSE, 0, 0);
     }
     // Drag handle across the header (left of the close button)
     {
-        const ImVec2 dmin(side_w + sc(10.0F), sc(6.0F));
-        const ImVec2 dsize(std::max(sc(10.0F), size.x - side_w - sc(80.0F)), sc(30.0F));
+        const ImVec2 dmin(side_w + sc(56.0F), sc(8.0F));
+        const ImVec2 dsize(std::max(sc(10.0F), size.x - side_w - sc(112.0F)), sc(30.0F));
         ImGui::SetCursorScreenPos(dmin);
         ImGui::InvisibleButton("title_drag", dsize);
         if (ImGui::IsItemClicked()) g_ui.drag_requested = true;
     }
+    // Sidebar toggle (drawn last so it wins the hover over the drag area)
+    {
+        const ImVec2 tmin(side_w + sc(22.0F), sc(12.0F));
+        ImGui::SetCursorScreenPos(tmin);
+        ImGui::InvisibleButton("sidebar_toggle", ImVec2(sc(32.0F), sc(32.0F)));
+        const bool hovered = ImGui::IsItemHovered();
+        const bool clicked = ImGui::IsItemClicked();
+        const float hot = anim_on("sidebar_toggle_hover", hovered, 18.0F);
+        if (hot > 0.001F) dl->AddRectFilled(tmin, ImVec2(tmin.x + sc(32.0F), tmin.y + sc(32.0F)), c_white(0.07F * hot), sc(9.0F));
+        const ImVec2 c(tmin.x + sc(16.0F), tmin.y + sc(16.0F));
+        const ImU32 col = c_white(0.66F + 0.30F * hot);
+        const float half = sc(7.0F);
+        for (int i = -1; i <= 1; ++i) {
+            const float ly = c.y + static_cast<float>(i) * sc(4.5F);
+            dl->AddLine(ImVec2(c.x - half, ly), ImVec2(c.x + half, ly), col, std::max(1.0F, sc(1.7F)));
+        }
+        if (clicked) toggle_sidebar(app);
+    }
 }
 
 void draw_settings_footer(App& app, ImVec2 size) {
-    const float side_w = sc(268.0F);
-    const float bar_h = sc(56.0F);
-    const float bar_x = side_w + sc(30.0F);
+    const float side_w = side_w_now();
+    const float bar_h = sc(54.0F);
+    const float bar_x = side_w + sc(22.0F);
     const float bar_w = size.x - bar_x - sc(22.0F);
     const float bar_y = size.y - bar_h - sc(16.0F);
     ImGui::SetNextWindowPos(ImVec2(bar_x, bar_y), ImGuiCond_Always);
@@ -2769,11 +2828,11 @@ void draw_settings_footer(App& app, ImVec2 size) {
     const ImVec2 origin = ImGui::GetWindowPos();
     PageCanvas pc;
     pc.dl = dl;
-    dl->AddRectFilled(origin, ImVec2(origin.x + bar_w, origin.y + bar_h), c_black(0.55F), sc(9.0F));
-    dl->AddRect(origin, ImVec2(origin.x + bar_w, origin.y + bar_h), c_white(0.10F), sc(9.0F), std::max(1.0F, sc(1.0F)));
+    dl->AddRectFilled(origin, ImVec2(origin.x + bar_w, origin.y + bar_h), c_black(0.55F), sc(13.0F));
+    dl->AddRect(origin, ImVec2(origin.x + bar_w, origin.y + bar_h), c_white(0.11F), sc(13.0F), std::max(1.0F, sc(1.0F)));
     draw_text(pc.dl, g_ui.medium, 12.0F, ImVec2(origin.x + sc(18.0F), origin.y + bar_h * 0.5F - sc(9.0F)),
               app.assist_dirty ? c_amber(0.95F) : c_white(0.58F), app.assist_dirty ? "Unsaved changes" : "No unsaved changes");
-    const float btn_h = sc(34.0F);
+    const float btn_h = sc(36.0F);
     const float btn_y = origin.y + (bar_h - btn_h) * 0.5F;
     const float save_w = sc(132.0F);
     const float defaults_w = sc(150.0F);
@@ -2796,22 +2855,22 @@ void draw_settings_footer(App& app, ImVec2 size) {
 }
 
 void draw_page(App& app, ImVec2 size) {
-    const float side_w = sc(268.0F);
-    const float header_h = sc(82.0F);
+    const float side_w = side_w_now();
+    const float header_h = sc(66.0F);
     const bool settings_page = app.page == Page::AssistSettings;
     const float footer_space = settings_page ? sc(74.0F) : 0.0F;
     const float page_w = size.x - side_w;
     const float page_h = size.y - header_h;
     ImGui::SetCursorScreenPos(ImVec2(side_w, header_h));
     ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.0F, 0.0F, 0.0F, 0.0F));
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(sc(30.0F), sc(4.0F)));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(sc(22.0F), sc(4.0F)));
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0.0F, 0.0F));
     ImGui::BeginChild("page_scroll", ImVec2(page_w, std::max(sc(40.0F), page_h - footer_space)),
                       ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground);
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 base = ImGui::GetCursorScreenPos();
     const float content_w = ImGui::GetContentRegionAvail().x;
-    const float gap = sc(14.0F);
+    const float gap = sc(16.0F);
     const float col_w = (content_w - gap) * 0.5F;
     const float eased = ease_out(clamp01(g_ui.page_anim));
     g_ui.alpha = g_ui.instant_anim ? 1.0F : eased;
@@ -2919,12 +2978,12 @@ void draw_overlays(App& app, ImVec2 size) {
             ImGui::PopTextWrapPos();
             ImGui::Spacing();
             const float bw = sc(120.0F);
-            const bool cancel = ImGui::Button("Cancel", ImVec2(bw, sc(34.0F)));
+            const bool cancel = ImGui::Button("Cancel", ImVec2(bw, sc(36.0F)));
             ImGui::SameLine();
             ImGui::PushStyleColor(ImGuiCol_Button, app.confirm.danger ? ImVec4(0.97F, 0.45F, 0.52F, 0.22F) : ImVec4(0.71F, 0.29F, 1.0F, 0.85F));
             ImGui::PushStyleColor(ImGuiCol_ButtonHovered, app.confirm.danger ? ImVec4(0.97F, 0.45F, 0.52F, 0.34F) : ImVec4(0.76F, 0.36F, 1.0F, 0.95F));
             ImGui::PushStyleColor(ImGuiCol_ButtonActive, app.confirm.danger ? ImVec4(0.97F, 0.45F, 0.52F, 0.42F) : ImVec4(0.65F, 0.24F, 0.95F, 0.95F));
-            const bool accept = ImGui::Button(app.confirm.confirm_label.c_str(), ImVec2(sc(160.0F), sc(34.0F)));
+            const bool accept = ImGui::Button(app.confirm.confirm_label.c_str(), ImVec2(sc(160.0F), sc(36.0F)));
             ImGui::PopStyleColor(3);
             if (cancel || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
                 app.confirm.pending = false;
@@ -3027,6 +3086,7 @@ void draw_root(App& app) {
     ImGui::PopStyleVar(3);
     ImGui::PopStyleColor();
 
+    anim_to(g_ui.side_anim, app.detection_settings.sidebar_open ? 1.0F : 0.0F, 15.0F);
     g_ui.page_anim = anim_to(g_ui.page_anim, 1.0F, 14.0F);
     ImDrawList* dl = ImGui::GetWindowDrawList();
     draw_background(app, dl, size);
@@ -3228,6 +3288,8 @@ bool smoke_test(App& app, Graphics& gfx, const std::filesystem::path& render_dir
     }
 
     g_ui.instant_anim = true;
+    app.detection_settings.sidebar_open = true;
+    g_ui.side_anim = 1.0F;
     bool ok = true;
     std::vector<std::uint64_t> hashes;
     std::vector<std::vector<std::uint32_t>> frames;
@@ -3352,6 +3414,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command_line, int show_
     {
         App app(executable_directory());
         g_app = &app;
+        g_ui.side_anim = app.detection_settings.sidebar_open ? 1.0F : 0.0F;
         std::error_code ignored;
         if (!std::filesystem::exists(app.config_path, ignored)) {
             std::string error;

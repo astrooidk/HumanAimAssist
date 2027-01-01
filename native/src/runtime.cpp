@@ -240,7 +240,8 @@ bool write_detection_settings(const std::filesystem::path& path,
                << "background_dim = " << settings.background_dim << "\n"
                << "background_zoom = " << settings.background_zoom << "\n\n"
                << "[interface]\n"
-               << "ui_font = " << settings.ui_font << '\n';
+               << "ui_font = " << settings.ui_font << "\n"
+               << "sidebar_open = " << (settings.sidebar_open ? "true" : "false") << '\n';
         output.flush();
         if (!output) {
             set_error(error, "Could not finish writing settings file.");
@@ -856,6 +857,7 @@ DetectionSettings load_detection_settings(const std::filesystem::path& path, boo
     settings.background_dim = parse_number(get_value(values, "background_dim"), settings.background_dim);
     settings.background_zoom = parse_number(get_value(values, "background_zoom"), settings.background_zoom);
     settings.ui_font = get_value(values, "ui_font", settings.ui_font);
+    settings.sidebar_open = parse_bool(get_value(values, "sidebar_open"), settings.sidebar_open);
     return normalize_settings(std::move(settings));
 }
 

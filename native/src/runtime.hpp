@@ -58,6 +58,7 @@ struct DetectionSettings {
     double background_zoom{1.0};
     std::string background_image;
     std::string ui_font{"Poppins"};
+    bool sidebar_open{true};
 };
 
 struct Frame {
