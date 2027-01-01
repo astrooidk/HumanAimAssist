@@ -1176,7 +1176,7 @@ void draw_notifications(App& app, jew::Ui& ui, float lw, float lh) {
     }
 
     if (app.notifications_open) {
-        const Input& in = ui.input();
+        const jew::Input& in = ui.input();
         if ((in.pressed && !panel.contains(in.x, in.y)) || in.key(VK_ESCAPE)) {
             app.notifications_open = false;
         }

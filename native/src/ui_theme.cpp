@@ -45,8 +45,7 @@ Gdiplus::RectF to_gdi(const Rect& rect, float scale) {
     return Gdiplus::RectF(rect.x * scale, rect.y * scale, rect.w * scale, rect.h * scale);
 }
 
-Gdiplus::GraphicsPath rounded_path(const Rect& rect, float radius, float scale) {
-    Gdiplus::GraphicsPath path;
+void make_rounded_path(Gdiplus::GraphicsPath& path, const Rect& rect, float radius, float scale) {
     const float x = rect.x * scale;
     const float y = rect.y * scale;
     const float w = rect.w * scale;
@@ -55,7 +54,7 @@ Gdiplus::GraphicsPath rounded_path(const Rect& rect, float radius, float scale) 
     const float r = std::clamp(radius * scale, 0.0F, limit);
     if (r <= 0.5F) {
         path.AddRectangle(Gdiplus::RectF(x, y, w, h));
-        return path;
+        return;
     }
     const float d = r * 2.0F;
     path.AddArc(x, y, d, d, 180.0F, 90.0F);
@@ -63,7 +62,6 @@ Gdiplus::GraphicsPath rounded_path(const Rect& rect, float radius, float scale) 
     path.AddArc(x + w - d, y + h - d, d, d, 0.0F, 90.0F);
     path.AddArc(x, y + h - d, d, d, 90.0F, 90.0F);
     path.CloseFigure();
-    return path;
 }
 
 void paint_icon(Gdiplus::Graphics& g, Icon icon, const Rect& box, Color color, float stroke, float scale) {
@@ -105,8 +103,7 @@ void paint_icon(Gdiplus::Graphics& g, Icon icon, const Rect& box, Color color, f
     const auto arc = [&](float ax, float ay, float aw, float ah, float start, float sweep) {
         g.DrawArc(&pen, px(ax), py(ay), aw * unit, ah * unit, start, sweep);
     };
-    const auto round_box = [&](float bx, float by, float bw, float bh, float radius) {
-        Gdiplus::GraphicsPath path;
+    const auto round_box = [&](Gdiplus::GraphicsPath& path, float bx, float by, float bw, float bh, float radius) {
         const Gdiplus::RectF r(px(bx), py(by), bw * unit, bh * unit);
         const float d = radius * unit * 2.0F;
         if (d <= 0.5F) {
@@ -118,7 +115,6 @@ void paint_icon(Gdiplus::Graphics& g, Icon icon, const Rect& box, Color color, f
             path.AddArc(r.X, r.GetBottom() - d, d, d, 90.0F, 90.0F);
             path.CloseFigure();
         }
-        return path;
     };
 
     switch (icon) {
@@ -144,10 +140,14 @@ void paint_icon(Gdiplus::Graphics& g, Icon icon, const Rect& box, Color color, f
         poly({{3.4F, 16.2F}, {12.0F, 20.4F}, {20.6F, 16.2F}}, false);
         break;
     case Icon::dashboard: {
-        Gdiplus::GraphicsPath a = round_box(3.5F, 3.5F, 7.0F, 9.0F, 1.6F);
-        Gdiplus::GraphicsPath b = round_box(13.5F, 3.5F, 7.0F, 5.6F, 1.6F);
-        Gdiplus::GraphicsPath c = round_box(3.5F, 15.4F, 7.0F, 5.1F, 1.6F);
-        Gdiplus::GraphicsPath d = round_box(13.5F, 12.0F, 7.0F, 8.5F, 1.6F);
+        Gdiplus::GraphicsPath a;
+        Gdiplus::GraphicsPath b;
+        Gdiplus::GraphicsPath c;
+        Gdiplus::GraphicsPath d;
+        round_box(a, 3.5F, 3.5F, 7.0F, 9.0F, 1.6F);
+        round_box(b, 13.5F, 3.5F, 7.0F, 5.6F, 1.6F);
+        round_box(c, 3.5F, 15.4F, 7.0F, 5.1F, 1.6F);
+        round_box(d, 13.5F, 12.0F, 7.0F, 8.5F, 1.6F);
         g.DrawPath(&pen, &a);
         g.DrawPath(&pen, &b);
         g.DrawPath(&pen, &c);
@@ -203,7 +203,8 @@ void paint_icon(Gdiplus::Graphics& g, Icon icon, const Rect& box, Color color, f
         dot(15.4F, 14.2F, 1.4F);
         break;
     case Icon::lock: {
-        Gdiplus::GraphicsPath body = round_box(4.8F, 10.4F, 14.4F, 9.8F, 2.2F);
+        Gdiplus::GraphicsPath body;
+        round_box(body, 4.8F, 10.4F, 14.4F, 9.8F, 2.2F);
         g.DrawPath(&pen, &body);
         arc(8.2F, 3.6F, 7.6F, 9.4F, 180.0F, 180.0F);
         seg(8.2F, 8.3F, 8.2F, 10.4F);
@@ -217,15 +218,18 @@ void paint_icon(Gdiplus::Graphics& g, Icon icon, const Rect& box, Color color, f
         dot(12.0F, 12.0F, 2.7F);
         break;
     case Icon::mouse: {
-        Gdiplus::GraphicsPath body = round_box(7.0F, 2.8F, 10.0F, 18.4F, 4.6F);
+        Gdiplus::GraphicsPath body;
+        round_box(body, 7.0F, 2.8F, 10.0F, 18.4F, 4.6F);
         g.DrawPath(&pen, &body);
         seg(7.0F, 10.8F, 17.0F, 10.8F);
-        Gdiplus::GraphicsPath wheel = round_box(10.8F, 5.6F, 2.4F, 3.6F, 1.2F);
+        Gdiplus::GraphicsPath wheel;
+        round_box(wheel, 10.8F, 5.6F, 2.4F, 3.6F, 1.2F);
         g.FillPath(&brush, &wheel);
         break;
     }
     case Icon::keyboard: {
-        Gdiplus::GraphicsPath body = round_box(2.4F, 5.8F, 19.2F, 12.4F, 2.4F);
+        Gdiplus::GraphicsPath body;
+        round_box(body, 2.4F, 5.8F, 19.2F, 12.4F, 2.4F);
         g.DrawPath(&pen, &body);
         dot(6.6F, 10.0F, 1.0F);
         dot(10.2F, 10.0F, 1.0F);
@@ -235,7 +239,8 @@ void paint_icon(Gdiplus::Graphics& g, Icon icon, const Rect& box, Color color, f
         break;
     }
     case Icon::monitor: {
-        Gdiplus::GraphicsPath body = round_box(2.6F, 4.2F, 18.8F, 12.4F, 2.2F);
+        Gdiplus::GraphicsPath body;
+        round_box(body, 2.6F, 4.2F, 18.8F, 12.4F, 2.2F);
         g.DrawPath(&pen, &body);
         seg(12.0F, 16.6F, 12.0F, 20.0F);
         seg(8.0F, 20.0F, 16.0F, 20.0F);
@@ -260,13 +265,16 @@ void paint_icon(Gdiplus::Graphics& g, Icon icon, const Rect& box, Color color, f
         break;
     }
     case Icon::stop: {
-        Gdiplus::GraphicsPath square = round_box(6.4F, 6.4F, 11.2F, 11.2F, 2.0F);
+        Gdiplus::GraphicsPath square;
+        round_box(square, 6.4F, 6.4F, 11.2F, 11.2F, 2.0F);
         g.FillPath(&brush, &square);
         break;
     }
     case Icon::pause: {
-        Gdiplus::GraphicsPath left = round_box(6.8F, 5.2F, 3.6F, 13.6F, 1.4F);
-        Gdiplus::GraphicsPath right = round_box(13.6F, 5.2F, 3.6F, 13.6F, 1.4F);
+        Gdiplus::GraphicsPath left;
+        Gdiplus::GraphicsPath right;
+        round_box(left, 6.8F, 5.2F, 3.6F, 13.6F, 1.4F);
+        round_box(right, 13.6F, 5.2F, 3.6F, 13.6F, 1.4F);
         g.FillPath(&brush, &left);
         g.FillPath(&brush, &right);
         break;
@@ -283,7 +291,8 @@ void paint_icon(Gdiplus::Graphics& g, Icon icon, const Rect& box, Color color, f
         seg(13.6F, 10.2F, 13.6F, 16.2F);
         break;
     case Icon::copy: {
-        Gdiplus::GraphicsPath front = round_box(8.6F, 8.6F, 11.6F, 11.6F, 2.0F);
+        Gdiplus::GraphicsPath front;
+        round_box(front, 8.6F, 8.6F, 11.6F, 11.6F, 2.0F);
         g.DrawPath(&pen, &front);
         poly({{15.4F, 5.4F}, {5.8F, 5.4F}, {4.4F, 6.8F}, {4.4F, 15.6F}}, false);
         break;
@@ -395,10 +404,12 @@ const Gdiplus::Font* acquire_font(std::unordered_map<std::uint64_t, Gdiplus::Fon
         family = g_semibold_family;
         if (!g_semibold_is_face) style = Gdiplus::FontStyleBold;
     }
-    Gdiplus::FontFamily font_family(family);
-    if (!font_family.IsAvailable()) {
-        font_family = Gdiplus::FontFamily(L"Segoe UI");
+    const wchar_t* effective = family;
+    {
+        Gdiplus::FontFamily probe(family);
+        if (!probe.IsAvailable()) effective = L"Segoe UI";
     }
+    Gdiplus::FontFamily font_family(effective);
     auto* font = new Gdiplus::Font(&font_family, std::max(6.0F, size * scale), style, Gdiplus::UnitPixel);
     fonts.emplace(key, font);
     return font;
@@ -490,14 +501,16 @@ void Canvas::fill(const Rect& rect, Color color) {
 
 void Canvas::fill_rounded(const Rect& rect, float radius, Color color) {
     if (rect.w <= 0.0F || rect.h <= 0.0F) return;
-    Gdiplus::GraphicsPath path = rounded_path(rect, radius, impl_->scale);
+    Gdiplus::GraphicsPath path;
+    make_rounded_path(path, rect, radius, impl_->scale);
     Gdiplus::SolidBrush brush(to_gdi(color));
     impl_->graphics->FillPath(&brush, &path);
 }
 
 void Canvas::fill_rounded_gradient(const Rect& rect, float radius, Color from, Color to, bool vertical) {
     if (rect.w <= 0.0F || rect.h <= 0.0F) return;
-    Gdiplus::GraphicsPath path = rounded_path(rect, radius, impl_->scale);
+    Gdiplus::GraphicsPath path;
+    make_rounded_path(path, rect, radius, impl_->scale);
     Gdiplus::RectF bounds = to_gdi(rect, impl_->scale);
     Gdiplus::LinearGradientBrush brush(bounds, to_gdi(from), to_gdi(to),
                                        vertical ? Gdiplus::LinearGradientModeVertical
@@ -507,7 +520,8 @@ void Canvas::fill_rounded_gradient(const Rect& rect, float radius, Color from, C
 
 void Canvas::stroke_rounded(const Rect& rect, float radius, Color color, float width) {
     if (rect.w <= 0.0F || rect.h <= 0.0F) return;
-    Gdiplus::GraphicsPath path = rounded_path(rect, radius, impl_->scale);
+    Gdiplus::GraphicsPath path;
+    make_rounded_path(path, rect, radius, impl_->scale);
     Gdiplus::Pen pen(to_gdi(color), std::max(1.0F, width * impl_->scale));
     impl_->graphics->DrawPath(&pen, &path);
 }
