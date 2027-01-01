@@ -920,7 +920,7 @@ button { -webkit-tap-highlight-color: transparent; }
 }
 @media (max-width: 720px) {
   .search input { width: 132px; padding-left: 32px; }
-  .pill { display: none; }
+  .top-right .pill { display: none; }
   .stats-row { grid-template-columns: 1fr; }
   .stat-strip { grid-template-columns: repeat(3, 1fr); row-gap: 10px; }
   .strip-cell:nth-child(4)::before, .strip-cell:nth-child(4) { grid-column: 1; }
@@ -933,6 +933,9 @@ button { -webkit-tap-highlight-color: transparent; }
   .sticky-actions { width: 100%; }
   .sticky-actions .btn { flex: 1; }
   .toasts { right: 12px; bottom: 12px; }
+}
+@media (max-width: 560px) {
+  .hero-metrics { grid-template-columns: repeat(2, 1fr); row-gap: 14px; }
 }
 @media (max-width: 480px) {
   .search { display: none; }
