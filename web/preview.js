@@ -36,7 +36,7 @@
     lock_target: true, include_training_targets: false, prefer_head_point: true,
     sensitivity: 35, smoothing: 85, body_point_offset: 10, prediction_ms: 50,
     fov_degrees: 30, mouse_dpi: 800, game_sensitivity: 1.0,
-    activation_key: 0, pause_key: 15,
+    activation_key: 0, pause_key: 7,
     show_overlay: true, show_capture_border: false, show_boxes: true, show_labels: true,
     show_confidence: true, show_target_line: true, show_prediction_line: false,
     show_aim_radius: true, show_crosshair: true,
