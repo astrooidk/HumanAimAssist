@@ -120,7 +120,7 @@
   --ghost: rgba(255, 255, 255, .26);
   --line: rgba(255, 255, 255, .065);
   --line-2: rgba(255, 255, 255, .11);
-  --card: rgba(10, 10, 14, .60);
+  --card: rgba(9, 9, 13, .42);
   --card-2: rgba(20, 20, 26, .92);
   --inset: rgba(0, 0, 0, .32);
   --control: rgba(255, 255, 255, .08);
@@ -236,9 +236,9 @@ body.closed .app { opacity: 0; transform: scale(.988); pointer-events: none; }
   display: flex;
   flex-direction: column;
   padding: 0 0 14px;
-  background: linear-gradient(180deg, rgba(10, 10, 13, .92) 0%, rgba(9, 9, 12, .74) 52%, rgba(8, 8, 11, .64) 100%);
-  backdrop-filter: blur(16px) saturate(115%);
-  -webkit-backdrop-filter: blur(16px) saturate(115%);
+  background: linear-gradient(180deg, rgba(10, 10, 13, .84) 0%, rgba(9, 9, 12, .60) 52%, rgba(8, 8, 11, .52) 100%);
+  backdrop-filter: blur(10px) saturate(112%);
+  -webkit-backdrop-filter: blur(10px) saturate(112%);
   clip-path: polygon(0 0, 258px 0, 266px 3%, 256px 6%, 269px 9.5%, 258px 13%, 270px 17%, 257px 20.5%, 264px 24%, 254px 28%, 269px 32%, 259px 36%, 270px 40%, 256px 44%, 265px 48%, 253px 52%, 268px 56%, 257px 60%, 270px 64%, 255px 68%, 266px 72%, 257px 76%, 270px 80%, 258px 84%, 268px 88%, 256px 92%, 265px 96%, 259px 100%, 0 100%);
 }
 .side-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 20px 14px 0 18px; }
@@ -415,9 +415,9 @@ body.closed .app { opacity: 0; transform: scale(.988); pointer-events: none; }
   border-radius: 9px;
   background: linear-gradient(180deg, rgba(255, 255, 255, .025), rgba(255, 255, 255, 0) 46%), var(--card);
   border: 1px solid var(--line);
-  box-shadow: 0 18px 40px rgba(0, 0, 0, .30), inset 0 1px 0 rgba(255, 255, 255, .04);
-  backdrop-filter: blur(10px) saturate(110%);
-  -webkit-backdrop-filter: blur(10px) saturate(110%);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, .24), inset 0 1px 0 rgba(255, 255, 255, .04);
+  backdrop-filter: blur(3px) saturate(108%);
+  -webkit-backdrop-filter: blur(3px) saturate(108%);
   overflow: hidden;
   transition: border-color .28s ease, box-shadow .28s ease, background-color .28s ease;
 }

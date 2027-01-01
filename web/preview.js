@@ -187,8 +187,15 @@
       return;
     }
     var index = 0;
+    var passes = 2;
     function next() {
       if (index >= BACKGROUND_CANDIDATES.length) {
+        passes--;
+        if (passes > 0) {
+          index = 0;
+          setTimeout(next, 900);
+          return;
+        }
         setBackgroundImage('', '', false);
         return;
       }

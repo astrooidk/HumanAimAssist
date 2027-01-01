@@ -1718,7 +1718,7 @@ void card_paint(PageCanvas& pc) {
             pc.dl->AddRectFilled(ImVec2(min.x - grow, min.y - grow * 0.3F), ImVec2(max.x + grow, max.y + grow),
                                  c_black(0.045F), sc(9.0F) + grow);
         }
-        pc.dl->AddRectFilled(min, max, c_black(0.50F), sc(9.0F));
+        pc.dl->AddRectFilled(min, max, c_black(0.42F), sc(9.0F));
         pc.dl->AddRect(min, max, c_white(0.065F), sc(9.0F), std::max(1.0F, sc(1.0F)));
     }
 }
