@@ -1,7 +1,6 @@
 Grief fonts
 ===========
 
-GothicValentine.ttf        Gothic Valentine (supplied by the project owner, personal use only)
 Poppins-*.ttf              Poppins — SIL Open Font License 1.1 (Google Fonts)
 Rajdhani-*.ttf             Rajdhani — SIL Open Font License 1.1 (Google Fonts)
 BebasNeue-Regular.ttf      Bebas Neue — SIL Open Font License 1.1 (Google Fonts)

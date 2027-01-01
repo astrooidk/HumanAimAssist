@@ -55,7 +55,7 @@
     'background.gif', 'background.webp', 'background.jpg', 'background.jpeg', 'background.png'
   ];
 
-  var FONTS = ['Gothic Valentine', 'Poppins', 'Rajdhani', 'Bebas Neue', 'Orbitron', 'Space Grotesk', 'Playfair Display', 'Cinzel', 'Creepster', 'Pacifico', 'JetBrains Mono', 'Russo One'];
+  var FONTS = ['Poppins', 'Rajdhani', 'Bebas Neue', 'Orbitron', 'Space Grotesk', 'Playfair Display', 'Cinzel', 'Creepster', 'Pacifico', 'JetBrains Mono', 'Russo One'];
   var FONT_STORAGE = 'grief.font';
 
   var state = {
@@ -64,7 +64,7 @@
     closed: false,
     bg: { blur: 0, brightness: 100, dim: 0, zoom: 100 },
     bgName: '',
-    ui: { font: 'Gothic Valentine' },
+    ui: { font: 'Poppins' },
     det: Object.assign({}, DET_DEFAULTS),
     dirty: { assist: false },
     assist: { phase: 'stopped', fps: 0, inf: 0, ms: 0, det: 0, held: false, aiming: false, moves: 0, backend: '', calibrating: false, calProgress: 0, calResult: 0, calMessage: '' },
@@ -284,7 +284,7 @@
     node.className = 'toast';
     node.style.setProperty('--tone', toneHex(tone));
     var name = tone === 1 ? 'check' : tone === 2 ? 'timer' : tone === 3 ? 'close' : 'spark';
-    node.innerHTML = icon(name, 15) + '<span>' + esc(text) + '</span>';
+    node.innerHTML = '<span>' + esc(text) + '</span>';
     host.appendChild(node);
     while (host.children.length > 4) host.removeChild(host.firstChild);
     var life = tone === 3 ? 5200 : 3400;
@@ -313,7 +313,7 @@
         ? state.activity.slice(0, 8).map(function (entry) {
             return '<div class="panel-row" style="--tone:' + toneHex(entry.tone) + '"><i></i><div><b>' + esc(entry.text) + '</b><time>' + relTime(entry.at) + '</time></div></div>';
           }).join('')
-        : '<div class="empty">' + icon('bell', 26) + '<b>Nothing has happened yet</b><span>Saved settings, profile changes and detection events appear here.</span></div>';
+        : '<div class="empty"><b>Nothing has happened yet</b><span>Saved settings, profile changes and detection events appear here.</span></div>';
       html += '<div class="panel-scrim" data-action="close-panel"></div>' +
         '<div class="panel" role="dialog" aria-label="Activity"><div class="panel-head"><h3>Activity</h3>' +
         '<button class="btn small" type="button" data-action="clear-activity"' + (state.activity.length ? '' : ' disabled') + '>Clear</button></div>' +
@@ -323,7 +323,7 @@
       var d = state.dialog;
       html += '<div class="scrim" data-action="dialog-cancel"></div>' +
         '<div class="dialog' + (d.danger ? ' danger' : '') + '" role="alertdialog" aria-modal="true">' +
-        '<div class="dialog-head"><div class="dialog-icon">' + icon(d.danger ? 'trash' : 'refresh', 17) + '</div><h2>' + esc(d.title) + '</h2></div>' +
+        '<div class="dialog-head"><h2>' + esc(d.title) + '</h2></div>' +
         '<p>' + esc(d.message) + '</p>' +
         '<div class="dialog-actions"><button class="btn" type="button" data-action="dialog-cancel">Cancel</button>' +
         '<button class="btn ' + (d.danger ? 'danger' : 'primary') + '" type="button" data-action="dialog-accept">' + esc(d.confirmLabel) + '</button></div></div>';
@@ -475,7 +475,7 @@
 
   function pickRow(bind, label, valueText, swatch) {
     return '<div class="row"><span class="lbl">' + esc(label) + (swatch || '') + '</span>' +
-      '<button class="pick" type="button" aria-haspopup="listbox" aria-expanded="false" data-combo="' + bind + '"><span>' + esc(valueText) + '</span>' + icon('chevron-down', 13) + '</button></div>';
+      '<button class="pick" type="button" aria-haspopup="listbox" aria-expanded="false" data-combo="' + bind + '"><span>' + esc(valueText) + '</span></button></div>';
   }
 
   function colourRow(bind, label) {
@@ -490,8 +490,7 @@
 
   function card(iconName, title, hint, body, options) {
     options = options || {};
-    var head = '<div class="card-head">' + icon(iconName, 16) + '<h2>' + esc(title) + '</h2>' +
-      (hint ? '<span class="hint" title="' + esc(hint) + '">(?)</span>' : '') +
+    var head = '<div class="card-head"><h2' + (hint ? ' title="' + esc(hint) + '"' : '') + '>' + esc(title) + '</h2>' +
       (options.actions ? '<div class="card-actions">' + options.actions + '</div>' : '') + '</div>';
     return '<section class="card' + (options.full ? ' full' : '') + '">' + head +
       (body ? '<div class="card-body">' + body + '</div>' : '') + '</section>';
@@ -799,7 +798,7 @@
     }
     nav.innerHTML = '<span class="cat-indicator" aria-hidden="true"></span>' + items.map(function (p) {
       return '<button class="cat" type="button" data-nav="' + p.id + '"' + (p.id === state.page ? ' aria-current="page"' : '') + '>' +
-        icon(p.icon, 17) + '<span>' + esc(p.label) + '</span></button>';
+        '<span>' + esc(p.label) + '</span></button>';
     }).join('');
     placeNavIndicator(true);
   }
@@ -874,8 +873,8 @@
       sliderHtml(spec('det.confidence_percent', 'Model confidence', 1, 99, { unit: '%' })) +
       '<div class="actions-row">' +
       '<button class="btn" type="button" data-action="assist-pause"' + (a.phase === 'running' || a.phase === 'paused' ? '' : ' disabled') + '>' +
-      icon(a.phase === 'paused' ? 'play' : 'pause', 13) + '<span>' + (a.phase === 'paused' ? 'Resume' : 'Pause') + '</span></button>' +
-      '<button class="btn" type="button" data-action="assist-stop"' + (a.phase === 'stopped' ? ' disabled' : '') + '>' + icon('stop', 13) + '<span>Stop</span></button></div>');
+      '<span>' + (a.phase === 'paused' ? 'Resume' : 'Pause') + '</span></button>' +
+      '<button class="btn" type="button" data-action="assist-stop"' + (a.phase === 'stopped' ? ' disabled' : '') + '><span>Stop</span></button></div>');
 
     left += card('keyboard', 'Activation', 'Hold the activation key to move the cursor onto the closest detected target; the pause key interrupts at once.',
       pickRow('det.activation_key', 'Key 1', comboText('det.activation_key')) +
@@ -912,7 +911,7 @@
       sliderHtml(spec('det.game_sensitivity', 'In-game sensitivity', 0.1, 10, { step: 0.05, dec: 2, unit: 'x' })) +
       checkRow('det.calibration_enabled', 'Use measured gain') +
       '<div class="actions-row">' +
-      '<button class="btn" type="button" data-action="calibrate"' + (a.phase === 'running' ? '' : ' disabled') + '>' + icon('pulse', 13) + '<span>' + (a.calibrating ? 'Cancel calibration' : 'Calibrate aim gain') + '</span></button></div>' +
+      '<button class="btn" type="button" data-action="calibrate"' + (a.phase === 'running' ? '' : ' disabled') + '><span>' + (a.calibrating ? 'Cancel calibration' : 'Calibrate aim gain') + '</span></button></div>' +
       '<p class="note" id="calNote">' + esc(calibrationNoteText()) + '</p>');
 
     right += card('eye', 'Target selection', 'Which detection is chosen and held while the key is down.',
@@ -947,7 +946,7 @@
       sliderHtml(spec('det.body_point_offset', 'Aim point from top of body', 0, 100, { unit: '%' })) +
       pickRow('det.mouse_backend', 'Mouse output', comboText('det.mouse_backend')) +
       '<div class="actions-row">' +
-      '<button class="btn" type="button" data-action="calibrate"' + (a.phase === 'running' ? '' : ' disabled') + '>' + icon('pulse', 13) + '<span>' + (a.calibrating ? 'Cancel calibration' : 'Calibrate aim gain') + '</span></button></div>' +
+      '<button class="btn" type="button" data-action="calibrate"' + (a.phase === 'running' ? '' : ' disabled') + '><span>' + (a.calibrating ? 'Cancel calibration' : 'Calibrate aim gain') + '</span></button></div>' +
       '<p class="note" id="calNote">' + esc(calibrationNoteText()) + '</p>' +
       checkRow('det.calibration_enabled', 'Use measured gain') +
       '<p class="note">Measured gain: ' + (Number(d.counts_per_pixel) > 0 ? esc(Number(d.counts_per_pixel).toFixed(3) + ' counts per pixel') : 'not calibrated yet') + '</p>');
@@ -959,11 +958,11 @@
     var right = '';
     right += card('info', 'Font', 'The typeface used across the whole interface.',
       pickRow('ui.font', 'Interface font', comboText('ui.font')) +
-      '<p class="note">' + esc(FONTS.length + ' fonts are ready to use. The default is Gothic Valentine; the choice is saved on this device.') + '</p>');
+      '<p class="note">' + esc(FONTS.length + ' fonts are ready to use. Poppins is the default; the choice is saved on this device.') + '</p>');
 
     right += card('monitor', 'Background', 'The image behind the interface. Adjust its blur and tone; it stays on this device.',
       '<div class="row"><span class="lbl">Image</span>' +
-      '<button class="pick" type="button" data-action="pick-background"><span id="bgName">' + esc(backgroundLabel()) + '</span>' + icon('folder', 13) + '</button></div>' +
+      '<button class="pick" type="button" data-action="pick-background"><span id="bgName">' + esc(backgroundLabel()) + '</span></button></div>' +
       '<input type="file" id="bgFile" accept="image/png,image/jpeg,image/gif,image/webp,image/bmp" hidden>' +
       sliderHtml(spec('bg.blur', 'Blur', 0, 30, { unit: ' px' })) +
       sliderHtml(spec('bg.brightness', 'Brightness', 40, 140, { unit: '%' })) +
@@ -1005,9 +1004,9 @@
       ? list.map(function (n) {
           var binding = state.games[n] || '';
           return '<button class="prow" type="button" data-action="select-profile" data-name="' + esc(n) + '"' + (n === sel ? ' aria-current="true"' : '') + '>' +
-            icon(n === sel ? 'layers' : 'folder', 15) + '<span>' + esc(n) + (binding ? '  \u00b7  ' + esc(binding) : '') + '</span></button>';
+            '<span>' + esc(n) + (binding ? '  \u00b7  ' + esc(binding) : '') + '</span></button>';
         }).join('')
-      : '<div class="empty">' + icon('layers', 26) + '<b>No profiles yet</b><span>Name a configuration on the right and choose Save as to keep it here.</span></div>';
+      : '<div class="empty"><b>No profiles yet</b><span>Name a configuration on the right and choose Save as to keep it here.</span></div>';
 
     var form = '<label class="field-label" for="profileName">Profile name</label>' +
       '<input class="field" id="profileName" type="text" data-text="names.assist" value="' + esc(name) + '" placeholder="Name this configuration" autocomplete="off" spellcheck="false">' +
@@ -1038,16 +1037,16 @@
 
   function buildDiagnostics() {
     var has = !!state.diagnostics;
-    var actions = '<button class="btn small" type="button" data-action="copy-report"' + (has ? '' : ' disabled') + '>' + icon('copy', 13) + '<span>Copy report</span></button>' +
-      '<button class="btn small primary" type="button" data-action="run-diagnostics">' + icon('pulse', 13) + '<span>Run diagnostics</span></button>';
+    var actions = '<button class="btn small" type="button" data-action="copy-report"' + (has ? '' : ' disabled') + '><span>Copy report</span></button>' +
+      '<button class="btn small primary" type="button" data-action="run-diagnostics"><span>Run diagnostics</span></button>';
     var body = has
       ? '<div class="report">' + state.diagnostics.map(function (line) {
           if (!line) return '<div class="blank"></div>';
           return '<div class="' + lineClass(line) + '">' + esc(line) + '</div>';
         }).join('') + '</div>'
-      : '<div class="empty">' + icon('pulse', 30) + '<b>No report yet</b>' +
+      : '<div class="empty"><b>No report yet</b>' +
         '<span>Checks settings, profile storage, target scoring and CPU inference on this machine.</span>' +
-        '<button class="btn primary" type="button" data-action="run-diagnostics">' + icon('pulse', 13) + '<span>Run diagnostics</span></button></div>';
+        '<button class="btn primary" type="button" data-action="run-diagnostics">Run diagnostics</button></div>';
     return card('info', 'Diagnostic report', has ? 'also written to diagnostics.log' : 'not run yet', body, { actions: actions, full: true });
   }
 

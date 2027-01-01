@@ -351,7 +351,7 @@ DetectionSettings normalize_settings(DetectionSettings settings) noexcept {
     }
     if (settings.ui_font.empty() || settings.ui_font.size() > 48 ||
         settings.ui_font.find_first_of("/\\") != std::string::npos || settings.ui_font.find("..") != std::string::npos) {
-        settings.ui_font = "Gothic Valentine";
+        settings.ui_font = "Poppins";
     }
     return settings;
 }
