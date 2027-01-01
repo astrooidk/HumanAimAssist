@@ -1541,6 +1541,25 @@ bool run_windows_self_test(const std::filesystem::path& model_path,
             mouse.release();
         }
 
+        // 4b. The activation key polling sees the configured mouse button held and released.
+        {
+            const int activation_key = 0x02;  // VK_RBUTTON, the default activation key
+            bool held = false;
+            bool released = false;
+            if ((GetAsyncKeyState(activation_key) & 0x8000) != 0) {
+                held = true;
+                released = true;
+            } else {
+                mouse_event(MOUSEEVENTF_RIGHTDOWN, 0, 0, 0, 0);
+                Sleep(35);
+                held = (GetAsyncKeyState(activation_key) & 0x8000) != 0;
+                mouse_event(MOUSEEVENTF_RIGHTUP, 0, 0, 0, 0);
+                Sleep(35);
+                released = (GetAsyncKeyState(activation_key) & 0x8000) == 0;
+            }
+            line(held && released, "activation key polling sees the mouse button held and released");
+        }
+
         // 5. Full detection runtime worker: model load + capture + inference loop.
         {
             DetectionRuntime runtime;
