@@ -103,6 +103,7 @@ struct App {
     bool assist_dirty = false;
     std::string status_line{"Detection is stopped"};
     int status_tone = 0;
+    std::string last_runtime_error;
 
     std::vector<std::string> assist_profiles;
     std::string assist_profile_selected;
@@ -2056,6 +2057,13 @@ void draw_assist_page(App& app, PageCanvas& pc, float left_x, float& left_y, flo
         const std::string state_text = status_text(status);
         ui_value_row(pc, left_x + padx, cy, inner_w, "Status", state_text,
                      status.error.empty() && status.running ? 1 : 0);
+        if (!status.error.empty()) {
+            ui_wrapped_text(pc, left_x + padx, cy, inner_w, status.error, 11.5F, c_rose(0.9F));
+            cy += sc(2.0F);
+        } else if (status.running && !status.reason.empty()) {
+            ui_wrapped_text(pc, left_x + padx, cy, inner_w, status.reason, 11.5F, c_white(0.45F));
+            cy += sc(2.0F);
+        }
         char buffer[32]{};
         auto metric = [&](const char* label, const std::string& value) {
             ui_value_row(pc, left_x + padx, cy, inner_w, label, value, status.running ? 2 : 0);
@@ -2582,18 +2590,11 @@ void draw_background(App& app, ImDrawList* dl, ImVec2 size) {
     const auto& s = app.detection_settings;
     const float brightness = static_cast<float>(std::clamp(s.background_brightness, 0.4, 1.4));
     const float zoom = static_cast<float>(std::clamp(s.background_zoom, 1.0, 1.6));
-    ImVec2 drawn;
-    ImVec2 origin;
-    if (g_ui.bg_builtin) {
-        const float fit = std::max(1.03F, std::max(size.x / static_cast<float>(g_ui.bg_width),
-                                                    size.y / static_cast<float>(g_ui.bg_height))) *
-                          zoom;
-        drawn = ImVec2(static_cast<float>(g_ui.bg_width) * fit, static_cast<float>(g_ui.bg_height) * fit);
-        origin = ImVec2((size.x - drawn.x) * 0.5F, (size.y - drawn.y) * 0.5F);
-    } else {
-        drawn = ImVec2(size.x * zoom, size.y * zoom);
-        origin = ImVec2((size.x - drawn.x) * 0.5F, (size.y - drawn.y) * 0.5F);
-    }
+    const float fit = std::max(1.03F, std::max(size.x / static_cast<float>(g_ui.bg_width),
+                                                size.y / static_cast<float>(g_ui.bg_height))) *
+                      zoom;
+    const ImVec2 drawn(static_cast<float>(g_ui.bg_width) * fit, static_cast<float>(g_ui.bg_height) * fit);
+    const ImVec2 origin((size.x - drawn.x) * 0.5F, (size.y - drawn.y) * 0.5F);
     const int level = static_cast<int>(std::clamp(brightness, 0.0F, 1.0F) * 255.0F);
     const ImU32 tint = IM_COL32(level, level, level, 255);
     dl->AddImage(ImTextureRef(static_cast<ImTextureID>(reinterpret_cast<intptr_t>(frame->view))), origin,
@@ -3114,6 +3115,12 @@ void draw_root(App& app) {
 
 void tick(App& app) {
     app.status = app.runtime.status();
+    if (!app.status.error.empty() && app.status.error != app.last_runtime_error) {
+        app.last_runtime_error = app.status.error;
+        report(app, app.status.error, 3);
+    } else if (app.status.error.empty()) {
+        app.last_runtime_error.clear();
+    }
     static std::string applied_font;
     if (!g_font_sets.empty() && applied_font != app.detection_settings.ui_font) {
         applied_font = app.detection_settings.ui_font;
@@ -3386,6 +3393,14 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command_line, int show_
         if (!smoke_test_mode) MessageBoxW(nullptr, message, L"Grief", MB_ICONERROR | MB_OK);
         OutputDebugStringW(message);
         OutputDebugStringW(L"\n");
+        if (smoke_test_mode) {
+            std::ofstream file(executable_directory() / L"smoke-error.txt", std::ios::trunc);
+            if (file) {
+                char utf8[2048]{};
+                const int count = WideCharToMultiByte(CP_UTF8, 0, message, -1, utf8, sizeof(utf8), nullptr, nullptr);
+                if (count > 0) file << utf8;
+            }
+        }
         return 1;
     };
 
@@ -3493,10 +3508,18 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command_line, int show_
         }
 
         if (smoke_test_mode) {
-            const std::filesystem::path render_directory = render_pages
-                ? app.base_directory / L"ui-screens" : std::filesystem::path{};
-            if (!smoke_test(app, gfx, render_directory)) {
-                exit_code = startup_error(L"The UI render smoke test failed.");
+            const auto model_path = app.base_directory / L"models" /
+                                    std::filesystem::path(app.detection_settings.model_name);
+            std::string model_error;
+            if (!aimtrainer::run_model_inference_smoke_test(model_path, &model_error)) {
+                const std::string message = "The packaged ONNX model inference smoke test failed: " + model_error;
+                exit_code = startup_error(std::wstring(message.begin(), message.end()).c_str());
+            } else {
+                const std::filesystem::path render_directory = render_pages
+                    ? app.base_directory / L"ui-screens" : std::filesystem::path{};
+                if (!smoke_test(app, gfx, render_directory)) {
+                    exit_code = startup_error(L"The UI render smoke test failed.");
+                }
             }
         } else {
             ShowWindow(app.window, show_command);

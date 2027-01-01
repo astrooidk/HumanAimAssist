@@ -204,6 +204,11 @@ private:
 
 [[nodiscard]] std::string sanitize_process_name(const std::string& value);
 
+// Reads the class count from an ONNX model's "names" metadata string, e.g.
+// "{0: 'player', 1: 'head', ...}". Returns the highest class id plus one so
+// non-contiguous class ids stay valid; -1 when no classes can be parsed.
+[[nodiscard]] int model_class_count_from_names(const std::string& names) noexcept;
+
 [[nodiscard]] DetectionSettings load_detection_settings(
     const std::filesystem::path& path,
     bool* loaded = nullptr);

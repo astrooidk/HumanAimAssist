@@ -115,6 +115,10 @@ if (-not $process.WaitForExit(180000)) {
     throw "The packaged UI and ONNX inference smoke test timed out after 180 seconds."
 }
 if ($process.ExitCode -ne 0) {
+    $smokeError = Join-Path $stage "smoke-error.txt"
+    if (Test-Path $smokeError) {
+        throw "The packaged UI or ONNX inference smoke test failed with exit code $($process.ExitCode): $(Get-Content -Raw $smokeError)"
+    }
     throw "The packaged UI or ONNX inference smoke test failed with exit code $($process.ExitCode)."
 }
 $screens = Join-Path $stage "ui-screens"

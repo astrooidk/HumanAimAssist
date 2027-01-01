@@ -735,6 +735,40 @@ double adapt_counts_per_pixel(double current_counts_per_pixel,
     return std::clamp(blended, 0.002, 50.0);
 }
 
+int model_class_count_from_names(const std::string& names) noexcept {
+    try {
+        int entries = 0;
+        int highest_id = -1;
+        for (std::size_t index = 0; index < names.size();) {
+            while (index < names.size() && !(names[index] >= '0' && names[index] <= '9')) ++index;
+            if (index >= names.size()) break;
+            long long id = 0;
+            bool overflow = false;
+            while (index < names.size() && names[index] >= '0' && names[index] <= '9') {
+                id = id * 10 + (names[index] - '0');
+                if (id > 1000000) overflow = true;
+                ++index;
+            }
+            while (index < names.size() &&
+                   (names[index] == ' ' || names[index] == '\t' || names[index] == '\'' || names[index] == '"')) {
+                ++index;
+            }
+            if (index < names.size() && names[index] == ':') {
+                ++entries;
+                if (!overflow && id > highest_id) highest_id = static_cast<int>(id);
+            }
+            while (index < names.size() && names[index] != ',' && names[index] != '}') ++index;
+            if (index < names.size()) ++index;
+        }
+        if (entries == 0) return -1;
+        const long long span = static_cast<long long>(highest_id) + 1;
+        if (highest_id >= 0 && span > 0 && span <= 4096) return static_cast<int>(span);
+        return entries;
+    } catch (...) {
+        return -1;
+    }
+}
+
 std::string sanitize_process_name(const std::string& value) {
     std::string text = trim(value);
     const auto slash = text.find_last_of("/\\");

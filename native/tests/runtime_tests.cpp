@@ -1,10 +1,13 @@
 #include "runtime.hpp"
 
+#include <chrono>
 #include <cmath>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -189,6 +192,329 @@ int main() {
         check(profile && profile->sensitivity == settings.sensitivity, "assist profile loads");
         check(rename_detection_profile(temp / "profiles", "Desktop", "Quiet", &error), "assist profile renames");
         check(delete_detection_profile(temp / "profiles", "Quiet", &error), "assist profile deletes");
+
+        // ---- Model class metadata parsing
+        check(model_class_count_from_names("{0: 'player', 1: 'head', 2: 'weapon'}") == 3,
+              "class names with contiguous ids report their count");
+        check(model_class_count_from_names("{0: 'player', 1: 'head', 10: 'smoke'}") == 11,
+              "class names with a gap keep the highest class id selectable");
+        check(model_class_count_from_names("{\"0\": \"player\", \"1\": \"head\"}") == 2,
+              "JSON-style class names are parsed");
+        check(model_class_count_from_names("person, head") == -1,
+              "names without class ids are reported as unknown");
+        check(model_class_count_from_names("") == -1, "empty class metadata is reported as unknown");
+
+        // ---- Full YOLO output layout used by the bundled model: (1, 4 + classes, anchors)
+        {
+            constexpr int classes = 10;
+            constexpr int anchors = 3;
+            const int columns = 4 + classes;
+            std::vector<float> output(static_cast<std::size_t>(columns) * anchors, 0.0F);
+            auto set = [&](int feature, int anchor, float value) {
+                output[static_cast<std::size_t>(feature) * anchors + anchor] = value;
+            };
+            set(0, 0, 340.0F); set(1, 0, 220.0F); set(2, 0, 40.0F); set(3, 0, 80.0F);
+            set(4 + 0, 0, 0.9F);  // person, higher confidence
+            set(0, 1, 341.0F); set(1, 1, 220.0F); set(2, 1, 40.0F); set(3, 1, 80.0F);
+            set(4 + 0, 1, 0.7F);  // duplicate person, lower confidence
+            set(0, 2, 340.0F); set(1, 2, 190.0F); set(2, 2, 16.0F); set(3, 2, 14.0F);
+            set(4 + 1, 2, 0.8F);  // head
+            const LetterboxTransform model_transform{320, 320, 640, 640, 2.0F, 0.0F, 0.0F};
+            const std::vector<std::int64_t> shape{1, columns, anchors};
+            const auto boxes = decode_yolo_output(output, shape, model_transform, 0.2F, 0.5F, 100, classes);
+            check(boxes.size() == 2, "channel-major model output decodes and suppresses duplicate boxes");
+            check(boxes.front().class_id == 0 && std::abs(boxes.front().confidence - 0.9F) < 1.0e-4F,
+                  "highest-confidence detection is kept after NMS");
+            check(near(boxes.front().center().x, 170.0F, 0.01F) && near(boxes.front().center().y, 110.0F, 0.01F),
+                  "model-space boxes map back to capture-region pixels");
+            check(boxes[1].class_id == 1, "other classes survive NMS alongside the person box");
+            const auto high_conf = decode_yolo_output(output, shape, model_transform, 0.85F, 0.5F, 100, classes);
+            check(high_conf.size() == 1 && high_conf.front().class_id == 0,
+                  "confidence threshold filters lower-scoring boxes");
+            const std::vector<float> normalized{0.5F, 0.5F, 0.1F, 0.2F, 0.9F};
+            const std::vector<std::int64_t> normalized_shape{1, 5, 1};
+            const LetterboxTransform letterbox_transform{640, 480, 640, 640, 1.0F, 0.0F, 80.0F};
+            const auto from_normalized = decode_yolo_output(normalized, normalized_shape, letterbox_transform, 0.2F,
+                                                            0.5F, 100, 1);
+            check(from_normalized.size() == 1 && near(from_normalized.front().center().x, 320.0F, 0.01F) &&
+                  near(from_normalized.front().center().y, 240.0F, 0.01F),
+                  "normalized model coordinates are scaled and letterbox padding is removed");
+        }
+
+        // ---- Tracker velocity feeds target prediction
+        {
+            auto make_box = [](float cx, float cy, float half_w, float half_h, int class_id = 0) {
+                Detection d;
+                d.left = cx - half_w;
+                d.top = cy - half_h;
+                d.right = cx + half_w;
+                d.bottom = cy + half_h;
+                d.confidence = 0.9F;
+                d.class_id = class_id;
+                return d;
+            };
+            DetectionTracker moving_tracker;
+            auto first = moving_tracker.update({make_box(300.0F, 240.0F, 20.0F, 40.0F)});
+            std::this_thread::sleep_for(std::chrono::milliseconds(25));
+            auto second = moving_tracker.update({make_box(320.0F, 240.0F, 20.0F, 40.0F)});
+            check(first.front().track_id == second.front().track_id, "moving detection keeps its track id");
+            check(second.front().velocity_x > 0.0F, "tracker measures a rightward target velocity");
+            DetectionSettings predict_on;
+            predict_on.prediction_seconds = 0.1;
+            predict_on.lock_target = false;
+            const auto predicted = select_target(second, 640, 480, predict_on);
+            check(predicted.has_value() && predicted->predicted_point.x > predicted->aim_point.x,
+                  "prediction leads the aim point ahead of a moving target");
+            DetectionSettings predict_off = predict_on;
+            predict_off.prediction_seconds = 0.0;
+            const auto unpredicted = select_target(second, 640, 480, predict_off);
+            check(unpredicted.has_value() && near(unpredicted->predicted_point.x, unpredicted->aim_point.x),
+                  "zero prediction keeps the predicted point on the target");
+
+            // ---- Target lock
+            Detection closer = make_box(350.0F, 240.0F, 20.0F, 40.0F);
+            closer.track_id = 11;
+            Detection farther = make_box(420.0F, 240.0F, 20.0F, 40.0F);
+            farther.track_id = 22;
+            DetectionSettings lock_settings;
+            lock_settings.lock_target = true;
+            lock_settings.aim_radius = 0;
+            lock_settings.body_point_offset = 0.5;
+            const auto nearest = select_target({closer, farther}, 640, 480, lock_settings);
+            check(nearest.has_value() && nearest->detection_index == 0, "the closest target is selected without a lock");
+            const auto held = select_target({closer, farther}, 640, 480, lock_settings, 22);
+            check(held.has_value() && held->detection_index == 1, "a locked track stays selected when a closer target appears");
+            const auto lost = select_target({closer, farther}, 640, 480, lock_settings, 99);
+            check(lost.has_value() && lost->detection_index == 0, "a missing lock falls back to the closest target");
+            DetectionSettings unlocked = lock_settings;
+            unlocked.lock_target = false;
+            const auto no_lock = select_target({closer, farther}, 640, 480, unlocked, 22);
+            check(no_lock.has_value() && no_lock->detection_index == 0, "kept target locks are ignored when locking is off");
+        }
+
+        // ---- Closed-loop cursor movement from detections converges on the target
+        {
+            auto make_box = [](float cx, float cy, float half_w, float half_h) {
+                Detection d;
+                d.left = cx - half_w;
+                d.top = cy - half_h;
+                d.right = cx + half_w;
+                d.bottom = cy + half_h;
+                d.confidence = 0.9F;
+                d.class_id = 0;
+                d.track_id = 7;
+                return d;
+            };
+            DetectionSettings loop;
+            loop.sensitivity = 0.5;
+            loop.smoothing = 0.85;
+            loop.body_point_offset = 0.5;
+            loop.calibration_enabled = true;
+            loop.counts_per_pixel = 0.25;
+            loop.aim_radius = 0;
+            loop.lock_target = true;
+            AimState state;
+            double residual_x = 0.0;
+            double residual_y = 0.0;
+            double error_x = 110.0;
+            double error_y = -80.0;
+            int moved_frames = 0;
+            bool moved_right = false;
+            bool moved_up = false;
+            for (int frame = 0; frame < 240; ++frame) {
+                const Detection box = make_box(320.0F + static_cast<float>(error_x),
+                                               240.0F + static_cast<float>(error_y), 20.0F, 40.0F);
+                const auto selection_now = select_target({box}, 640, 480, loop, 7);
+                check(selection_now.has_value(), "closed-loop target stays selected");
+                const auto movement = cursor_delta(selection_now, 640, 480, loop, true, false, state);
+                residual_x += movement.x;
+                residual_y += movement.y;
+                const int move_x = static_cast<int>(std::trunc(residual_x));
+                const int move_y = static_cast<int>(std::trunc(residual_y));
+                if (move_x != 0 || move_y != 0) {
+                    residual_x -= move_x;
+                    residual_y -= move_y;
+                    error_x -= static_cast<double>(move_x) / loop.counts_per_pixel;
+                    error_y -= static_cast<double>(move_y) / loop.counts_per_pixel;
+                    ++moved_frames;
+                    if (move_x > 0) moved_right = true;
+                    if (move_y < 0) moved_up = true;
+                }
+            }
+            check(moved_frames >= 5, "mouse movement is sent across frames while the key is held");
+            check(moved_right && moved_up, "movement points toward the detected target on both axes");
+            check(std::abs(error_x) < 5.0 && std::abs(error_y) < 5.0,
+                  "closed-loop aim converges on the detected target from a detection box");
+            check(std::abs(residual_x) < 1.0 && std::abs(residual_y) < 1.0,
+                  "fractional mouse counts are kept in the residual between frames");
+
+            DetectionSettings stronger = loop;
+            stronger.sensitivity = 1.0;
+            stronger.counts_per_pixel = 0.25;
+            stronger.smoothing = 0.5;
+            DetectionSettings weaker = stronger;
+            weaker.sensitivity = 0.1;
+            const Detection try_box = make_box(430.0F, 150.0F, 20.0F, 40.0F);
+            const auto try_selection = select_target({try_box}, 640, 480, stronger, 7);
+            AimState strong_state{};
+            AimState weak_state{};
+            const auto strong_move = cursor_delta(try_selection, 640, 480, stronger, true, false, strong_state);
+            const auto weak_move = cursor_delta(try_selection, 640, 480, weaker, true, false, weak_state);
+            check(std::abs(strong_move.x) > std::abs(weak_move.x),
+                  "lock-on strength scales the generated movement");
+            DetectionSettings smooth_low = stronger;
+            smooth_low.smoothing = 0.1;
+            AimState slow_state{};
+            const auto slow_move = cursor_delta(try_selection, 640, 480, smooth_low, true, false, slow_state);
+            check(std::abs(slow_move.x) < std::abs(strong_move.x),
+                  "lower smoothing spreads the correction over more frames");
+        }
+
+        // ---- Every setting round-trips, including interface fields
+        {
+            DetectionSettings full = settings;
+            full.confidence_percent = 37;
+            full.region_width = 512;
+            full.region_height = 288;
+            full.region_offset_x = -120;
+            full.region_offset_y = 45;
+            full.capture_fps = 144;
+            full.render_fps = 90;
+            full.aim_radius = 210;
+            full.activation_key = 0x02;
+            full.pause_key = 0x72;
+            full.exit_key = 0x1B;
+            full.sensitivity = 0.62;
+            full.smoothing = 0.72;
+            full.prediction_seconds = 0.08;
+            full.body_point_offset = 0.33;
+            full.fov_degrees = 54.5;
+            full.mouse_dpi = 1600;
+            full.game_sensitivity = 1.35;
+            full.calibration_enabled = true;
+            full.counts_per_pixel = 0.3125;
+            full.lock_target = false;
+            full.include_training_targets = true;
+            full.prefer_head_point = false;
+            full.auto_switch_profiles = true;
+            full.mouse_backend = 1;
+            full.game_process = "Valorant.EXE";
+            full.show_overlay = false;
+            full.show_capture_border = true;
+            full.show_boxes = false;
+            full.show_target_line = false;
+            full.show_prediction_line = true;
+            full.show_aim_radius = false;
+            full.show_crosshair = false;
+            full.crosshair_size = 31;
+            full.crosshair_width = 5;
+            full.crosshair_period = 7.5;
+            full.crosshair_color = "#65e6b4";
+            full.background_blur = 12.0;
+            full.background_brightness = 1.12;
+            full.background_dim = 0.2;
+            full.background_zoom = 1.25;
+            full.ui_font = "Rajdhani";
+            full.sidebar_open = false;
+            const auto full_path = temp / "full.ini";
+            check(save_detection_settings_atomic(full_path, full, &error), "every setting saves");
+            bool full_loaded = false;
+            const auto saved = load_detection_settings(full_path, &full_loaded);
+            check(full_loaded, "every setting loads");
+            check(saved.confidence_percent == 37 && saved.region_width == 512 && saved.region_height == 288 &&
+                  saved.region_offset_x == -120 && saved.region_offset_y == 45 && saved.capture_fps == 144 &&
+                  saved.render_fps == 90 && saved.aim_radius == 210 && saved.activation_key == 0x02 &&
+                  saved.pause_key == 0x72 && saved.exit_key == 0x1B, "model, capture and assist settings round-trip");
+            check(near(static_cast<float>(saved.sensitivity), 0.62F, 1.0e-3F) &&
+                  near(static_cast<float>(saved.smoothing), 0.72F, 1.0e-3F) &&
+                  near(static_cast<float>(saved.prediction_seconds), 0.08F, 1.0e-4F) &&
+                  near(static_cast<float>(saved.body_point_offset), 0.33F, 1.0e-3F) &&
+                  near(static_cast<float>(saved.fov_degrees), 54.5F, 1.0e-2F) &&
+                  saved.mouse_dpi == 1600 && near(static_cast<float>(saved.game_sensitivity), 1.35F, 1.0e-3F) &&
+                  saved.calibration_enabled && near(static_cast<float>(saved.counts_per_pixel), 0.3125F, 1.0e-3F),
+                  "cursor response settings round-trip");
+            check(!saved.lock_target && saved.include_training_targets && !saved.prefer_head_point &&
+                  saved.auto_switch_profiles && saved.mouse_backend == 1 && saved.game_process == "valorant.exe",
+                  "target selection settings round-trip");
+            check(!saved.show_overlay && saved.show_capture_border && !saved.show_boxes &&
+                  !saved.show_target_line && saved.show_prediction_line && !saved.show_aim_radius &&
+                  !saved.show_crosshair && saved.crosshair_size == 31 && saved.crosshair_width == 5 &&
+                  near(static_cast<float>(saved.crosshair_period), 7.5F, 1.0e-2F) && saved.crosshair_color == "#65e6b4",
+                  "overlay and crosshair settings round-trip");
+            check(near(static_cast<float>(saved.background_blur), 12.0F, 1.0e-3F) &&
+                  near(static_cast<float>(saved.background_brightness), 1.12F, 1.0e-3F) &&
+                  near(static_cast<float>(saved.background_dim), 0.2F, 1.0e-3F) &&
+                  near(static_cast<float>(saved.background_zoom), 1.25F, 1.0e-3F),
+                  "background settings round-trip");
+            check(saved.ui_font == "Rajdhani" && !saved.sidebar_open, "interface settings round-trip");
+
+            DetectionSettings wild;
+            wild.confidence_percent = 500;
+            wild.capture_fps = -10;
+            wild.render_fps = 9999;
+            wild.sensitivity = 99.0;
+            wild.smoothing = 0.0;
+            wild.prediction_seconds = 5.0;
+            wild.body_point_offset = 2.0;
+            wild.fov_degrees = 500.0;
+            wild.mouse_dpi = 10;
+            wild.game_sensitivity = 0.0;
+            wild.counts_per_pixel = -4.0;
+            wild.crosshair_size = 900;
+            wild.crosshair_width = 0;
+            wild.crosshair_period = 100.0;
+            wild.crosshair_color = "bad";
+            wild.background_blur = 999.0;
+            wild.background_brightness = 9.0;
+            wild.background_dim = -3.0;
+            wild.background_zoom = 0.2;
+            wild.ui_font = "../bad";
+            const auto fixed = normalize_settings(wild);
+            check(fixed.confidence_percent == 99 && fixed.capture_fps == 5 && fixed.render_fps == 240 &&
+                  fixed.mouse_dpi == 100 && fixed.crosshair_size == 80 && fixed.crosshair_width == 1 &&
+                  fixed.crosshair_color == "#45c3ff", "out-of-range integer settings clamp");
+            check(std::abs(fixed.sensitivity - 2.0) < 1.0e-9 && std::abs(fixed.smoothing - 0.05) < 1.0e-9 &&
+                  std::abs(fixed.prediction_seconds - 0.5) < 1.0e-9 &&
+                  std::abs(fixed.body_point_offset - 1.0) < 1.0e-9 && std::abs(fixed.fov_degrees - 170.0) < 1.0e-9 &&
+                  std::abs(fixed.game_sensitivity - 0.1) < 1.0e-9 && std::abs(fixed.counts_per_pixel) < 1.0e-9 &&
+                  std::abs(fixed.crosshair_period - 20.0) < 1.0e-9, "out-of-range double settings clamp");
+            check(std::abs(fixed.background_blur - 30.0) < 1.0e-9 &&
+                  std::abs(fixed.background_brightness - 1.4) < 1.0e-9 &&
+                  std::abs(fixed.background_dim) < 1.0e-9 && std::abs(fixed.background_zoom - 1.0) < 1.0e-9 &&
+                  fixed.ui_font == "Poppins", "out-of-range interface settings clamp");
+
+            DetectionSettings bound = full;
+            bound.game_process = "CS2.EXE";
+            check(save_detection_profile(temp / "profiles", "Bound", bound, &error), "bound profile saves");
+            const auto bound_loaded = load_detection_profile(temp / "profiles", "Bound", &error);
+            check(bound_loaded && bound_loaded->game_process == "cs2.exe" && bound_loaded->auto_switch_profiles &&
+                  std::abs(bound_loaded->counts_per_pixel - 0.3125) < 1.0e-3 && bound_loaded->ui_font == "Rajdhani",
+                  "a profile keeps its game binding and full settings");
+        }
+
+        // ---- Older configuration keys still migrate
+        {
+            const auto legacy_path = temp / "legacy.ini";
+            {
+                std::ofstream legacy(legacy_path, std::ios::trunc);
+                legacy << "ai_conf = 0.45\n"
+                       << "detection_window_width = 400\n"
+                       << "detection_window_height = 300\n"
+                       << "hotkey_targeting = RightMouseButton\n"
+                       << "hotkey_pause = F3\n"
+                       << "mouse_sensitivity = 0.5\n"
+                       << "mouse_fov_width = 40\n";
+            }
+            bool legacy_loaded = false;
+            const auto legacy = load_detection_settings(legacy_path, &legacy_loaded);
+            check(legacy_loaded && legacy.confidence_percent == 45 && legacy.region_width == 400 &&
+                  legacy.region_height == 300 && legacy.activation_key == 0x02 && legacy.pause_key == 0x72 &&
+                  near(static_cast<float>(legacy.fov_degrees), 40.0F, 1.0e-3F),
+                  "older configuration keys migrate into the new settings");
+            check(std::abs(legacy.sensitivity - 2.0) < 1.0e-6 &&
+                  std::abs(legacy.game_sensitivity - 0.5) < 1.0e-6,
+                  "older mouse sensitivity maps onto the new movement settings");
+        }
         std::filesystem::remove_all(temp, file_error);
 
         std::cout << "Passed " << checks << " detection runtime checks.\n";

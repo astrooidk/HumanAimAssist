@@ -183,8 +183,8 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
 }
 .backdrop-image {
   position: absolute;
-  inset: 0;
-  background: center / 100% 100% no-repeat;
+  inset: -48px;
+  background: center / cover no-repeat;
   transform: scale(var(--bg-zoom, 1));
   transform-origin: 50% 50%;
   filter: blur(var(--bg-blur, 0px)) brightness(var(--bg-brightness, 1));

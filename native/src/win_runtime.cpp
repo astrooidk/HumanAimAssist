@@ -284,20 +284,6 @@ private:
     bool cached_valid_{};
 };
 
-int count_model_classes(const std::string& names) {
-    int count = 0;
-    for (std::size_t index = 0; index < names.size();) {
-        while (index < names.size() && !(names[index] >= '0' && names[index] <= '9')) ++index;
-        if (index == names.size()) break;
-        while (index < names.size() && names[index] >= '0' && names[index] <= '9') ++index;
-        while (index < names.size() && (names[index] == ' ' || names[index] == '\t' || names[index] == '\'' || names[index] == '"')) ++index;
-        if (index < names.size() && names[index] == ':') ++count;
-        while (index < names.size() && names[index] != ',' && names[index] != '}') ++index;
-        if (index < names.size()) ++index;
-    }
-    return count;
-}
-
 class OnnxModel {
 public:
     explicit OnnxModel(const std::filesystem::path& path)
@@ -330,7 +316,7 @@ public:
 
         const auto metadata = session_->GetModelMetadata();
         auto names = metadata.LookupCustomMetadataMapAllocated("names", allocator);
-        if (names) class_count_ = count_model_classes(names.get());
+        if (names) class_count_ = model_class_count_from_names(names.get());
     }
 
     [[nodiscard]] std::vector<Detection> infer(const Frame& frame, int confidence_percent) {
