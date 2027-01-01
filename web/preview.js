@@ -258,7 +258,6 @@
     var node = document.createElement('div');
     node.className = 'toast';
     node.style.setProperty('--tone', toneHex(tone));
-    var name = tone === 1 ? 'check' : tone === 2 ? 'timer' : tone === 3 ? 'close' : 'spark';
     node.innerHTML = '<span>' + esc(text) + '</span>';
     host.appendChild(node);
     while (host.children.length > 4) host.removeChild(host.firstChild);
@@ -507,8 +506,8 @@
   }
 
   function tweenStep(ts) {
+    if (teleIdle) { teleLast = 0; teleRaf = 0; return; }
     teleRaf = requestAnimationFrame(tweenStep);
-    if (teleIdle) { teleLast = 0; return; }
     var dt = teleLast ? Math.min(0.05, (ts - teleLast) / 1000) : 0.016;
     teleLast = ts;
     var a = state.assist;

@@ -2714,7 +2714,9 @@ void draw_sidebar(App& app, ImDrawList* dl, ImVec2 size) {
     ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(1.0F, 1.0F, 1.0F, 0.07F));
     ImGui::PushStyleColor(ImGuiCol_TextDisabled, ImVec4(1.0F, 1.0F, 1.0F, 0.24F));
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(sc(9.0F), sc(7.0F)));
+    ImGui::PushFont(g_ui.regular, 0.0F);
     ImGui::InputTextWithHint("##search", "Search pages", app.search, sizeof(app.search));
+    ImGui::PopFont();
     ImGui::PopStyleVar();
     ImGui::PopStyleColor(5);
     ImGui::PopID();
@@ -2751,7 +2753,8 @@ void draw_header(App& app, ImDrawList* dl, ImVec2 size) {
     const float side_w = sc(268.0F);
     const float left = side_w + sc(30.0F);
     draw_text(dl, g_ui.medium, 11.5F, ImVec2(left, sc(15.0F)), c_white(0.40F), "Grief");
-    draw_text(dl, g_ui.medium, 11.5F, ImVec2(left + sc(38.0F), sc(15.0F)), c_white(0.68F), page_title(app.page));
+    const float breadcrumb = text_measure(g_ui.medium, 11.5F, "Grief").x;
+    draw_text(dl, g_ui.medium, 11.5F, ImVec2(left + breadcrumb + sc(10.0F), sc(15.0F)), c_white(0.68F), page_title(app.page));
 
     draw_text(dl, g_ui.emphasis, 26.0F, ImVec2(left, sc(36.0F)), c_white(0.97F), page_title(app.page));
     const char* meta = app.page == Page::Assist ? "Target: closest"
@@ -2805,7 +2808,6 @@ void draw_settings_footer(App& app, ImVec2 size) {
     pc.dl = dl;
     dl->AddRectFilled(origin, ImVec2(origin.x + bar_w, origin.y + bar_h), c_black(0.55F), sc(9.0F));
     dl->AddRect(origin, ImVec2(origin.x + bar_w, origin.y + bar_h), c_white(0.10F), sc(9.0F), std::max(1.0F, sc(1.0F)));
-    const ImU32 dot = app.assist_dirty ? c_amber() : c_mint();
     draw_text(pc.dl, g_ui.medium, 12.0F, ImVec2(origin.x + sc(18.0F), origin.y + bar_h * 0.5F - sc(9.0F)),
               app.assist_dirty ? c_amber(0.95F) : c_white(0.58F), app.assist_dirty ? "Unsaved changes" : "No unsaved changes");
     const float btn_h = sc(34.0F);
@@ -2888,6 +2890,7 @@ void draw_overlays(App& app, ImVec2 size) {
         ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(1.0F, 1.0F, 1.0F, 0.11F));
         ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, sc(9.0F));
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(sc(14.0F), sc(12.0F)));
+        ImGui::PushFont(g_ui.regular, 0.0F);
         if (ImGui::Begin("Activity", &app.notifications_open,
                          ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoResize)) {
             ImGui::BeginDisabled(app.activity.empty());
@@ -2925,6 +2928,7 @@ void draw_overlays(App& app, ImVec2 size) {
             }
         }
         ImGui::End();
+        ImGui::PopFont();
         ImGui::PopStyleVar(2);
         ImGui::PopStyleColor(2);
     }
@@ -2938,6 +2942,7 @@ void draw_overlays(App& app, ImVec2 size) {
         ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(1.0F, 1.0F, 1.0F, 0.12F));
         ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, sc(10.0F));
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(sc(20.0F), sc(18.0F)));
+        ImGui::PushFont(g_ui.regular, 0.0F);
         const ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings |
                                        ImGuiWindowFlags_NoMove | ImGuiWindowFlags_AlwaysAutoResize;
         if (ImGui::Begin("##confirm_modal", nullptr, flags)) {
@@ -2971,6 +2976,7 @@ void draw_overlays(App& app, ImVec2 size) {
             }
         }
         ImGui::End();
+        ImGui::PopFont();
         ImGui::PopStyleVar(2);
         ImGui::PopStyleColor(2);
     }
