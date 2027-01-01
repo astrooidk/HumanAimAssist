@@ -184,6 +184,8 @@ struct Graphics {
 struct BgFrame {
     ID3D11Texture2D* texture{};
     ID3D11ShaderResourceView* view{};
+    ID3D11Texture2D* blur_texture{};
+    ID3D11ShaderResourceView* blur_view{};
     int delay_cs{10};
 };
 
@@ -1216,6 +1218,8 @@ bool decode_image_file(const std::filesystem::path& path, std::vector<DecodedFra
 
 void ui_release_background() {
     for (auto& frame : g_ui.bg_frames) {
+        if (frame.blur_view != nullptr) frame.blur_view->Release();
+        if (frame.blur_texture != nullptr) frame.blur_texture->Release();
         if (frame.view != nullptr) frame.view->Release();
         if (frame.texture != nullptr) frame.texture->Release();
     }
@@ -1272,6 +1276,34 @@ std::filesystem::path detect_background_file(const App& app) {
     return {};
 }
 
+std::vector<std::uint8_t> make_blur_fill(const std::vector<std::uint8_t>& src, int sw, int sh, int& out_w, int& out_h) {
+    const int dw = 128;
+    const float aspect = sh > 0 ? static_cast<float>(sw) / static_cast<float>(sh) : 1.0F;
+    const int dh = std::clamp(static_cast<int>(std::lround(static_cast<float>(dw) / std::max(0.05F, aspect))), 24, 128);
+    out_w = dw;
+    out_h = dh;
+    std::vector<std::uint8_t> out(static_cast<std::size_t>(dw) * static_cast<std::size_t>(dh) * 4U, 255);
+    if (sw <= 0 || sh <= 0 || src.size() < static_cast<std::size_t>(sw) * static_cast<std::size_t>(sh) * 4U) {
+        out_w = 0;
+        out_h = 0;
+        return out;
+    }
+    for (int y = 0; y < dh; ++y) {
+        const int sy = std::min(sh - 1, (y * sh + sh / 2) / dh);
+        for (int x = 0; x < dw; ++x) {
+            const int sx = std::min(sw - 1, (x * sw + sw / 2) / dw);
+            const auto* p = src.data() + (static_cast<std::size_t>(sy) * sw + sx) * 4U;
+            auto* dst = out.data() + (static_cast<std::size_t>(y) * dw + x) * 4U;
+            dst[0] = p[0];
+            dst[1] = p[1];
+            dst[2] = p[2];
+            dst[3] = 255;
+        }
+    }
+    blur_rgba(out, dw, dh, 4);
+    return out;
+}
+
 void ui_load_background(App& app) {
     if (g_ui.device == nullptr) return;
     ui_release_background();
@@ -1285,10 +1317,21 @@ void ui_load_background(App& app) {
             bool ok = true;
             int index = 0;
             for (auto& decoded : frames) {
-                if (blur > 0) blur_rgba(decoded.rgba, width, height, blur);
                 BgFrame frame;
                 const int delay = frames.size() > 1 ? std::clamp(decoded.delay_cs > 0 ? decoded.delay_cs : 10, 2, 100) : 0;
+                {
+                    int fw = 0, fh = 0;
+                    const std::vector<std::uint8_t> fill = make_blur_fill(decoded.rgba, width, height, fw, fh);
+                    BgFrame fill_frame;
+                    if (fw > 0 && fh > 0 && upload_background_frame(g_ui.device, fill, fw, fh, 0, fill_frame)) {
+                        frame.blur_texture = fill_frame.texture;
+                        frame.blur_view = fill_frame.view;
+                    }
+                }
+                if (blur > 0) blur_rgba(decoded.rgba, width, height, blur);
                 if (!upload_background_frame(g_ui.device, decoded.rgba, width, height, delay, frame)) {
+                    if (frame.blur_view != nullptr) frame.blur_view->Release();
+                    if (frame.blur_texture != nullptr) frame.blur_texture->Release();
                     ok = false;
                     break;
                 }
@@ -2581,12 +2624,19 @@ void draw_background(App& app, ImDrawList* dl, ImVec2 size) {
     if (frame == nullptr || frame->view == nullptr || g_ui.bg_width <= 0 || g_ui.bg_height <= 0) return;
     const auto& s = app.detection_settings;
     const float brightness = static_cast<float>(std::clamp(s.background_brightness, 0.4, 1.4));
-    const float zoom = static_cast<float>(std::max(1.03, std::clamp(s.background_zoom, 1.0, 1.6)));
-    const float fit = std::max(size.x / static_cast<float>(g_ui.bg_width), size.y / static_cast<float>(g_ui.bg_height)) * zoom;
+    const float zoom = static_cast<float>(std::clamp(s.background_zoom, 1.0, 1.6));
+    const bool soft_fill = !g_ui.bg_builtin && frame->blur_view != nullptr;
+    const float scale_x = size.x / static_cast<float>(g_ui.bg_width);
+    const float scale_y = size.y / static_cast<float>(g_ui.bg_height);
+    const float fit = (soft_fill ? std::min(scale_x, scale_y) : std::max(1.03F, std::max(scale_x, scale_y))) * zoom;
     const ImVec2 drawn(static_cast<float>(g_ui.bg_width) * fit, static_cast<float>(g_ui.bg_height) * fit);
     const ImVec2 origin((size.x - drawn.x) * 0.5F, (size.y - drawn.y) * 0.5F);
     const int level = static_cast<int>(std::clamp(brightness, 0.0F, 1.0F) * 255.0F);
     const ImU32 tint = IM_COL32(level, level, level, 255);
+    if (soft_fill) {
+        dl->AddImage(ImTextureRef(static_cast<ImTextureID>(reinterpret_cast<intptr_t>(frame->blur_view))),
+                     ImVec2(0.0F, 0.0F), size, ImVec2(0.0F, 0.0F), ImVec2(1.0F, 1.0F), tint);
+    }
     dl->AddImage(ImTextureRef(static_cast<ImTextureID>(reinterpret_cast<intptr_t>(frame->view))), origin,
                  ImVec2(origin.x + drawn.x, origin.y + drawn.y), ImVec2(0.0F, 0.0F), ImVec2(1.0F, 1.0F), tint);
     if (g_ui.bg_builtin) {

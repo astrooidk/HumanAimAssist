@@ -125,7 +125,7 @@
   --line-2: rgba(255, 255, 255, .11);
   --line-3: rgba(255, 255, 255, .16);
 
-  --card: rgba(10, 10, 14, .46);
+  --card: rgba(10, 10, 14, .42);
   --panel: rgba(15, 14, 21, .97);
   --control: rgba(255, 255, 255, .06);
   --control-h: rgba(255, 255, 255, .11);
@@ -181,10 +181,21 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
   overflow: hidden;
   background: #07070a;
 }
+.backdrop-fill {
+  position: absolute;
+  inset: -60px;
+  background: center / cover no-repeat;
+  filter: blur(46px) brightness(var(--bg-brightness, 1)) saturate(130%);
+  transform: scale(1.08);
+  opacity: .92;
+  transition: filter .24s ease, opacity .3s ease;
+  will-change: filter;
+}
+.backdrop:not(.has-image) .backdrop-fill { display: none; }
 .backdrop-image {
   position: absolute;
-  inset: -48px;
-  background: center / cover no-repeat;
+  inset: 0;
+  background: center / contain no-repeat;
   transform: scale(var(--bg-zoom, 1));
   transform-origin: 50% 50%;
   filter: blur(var(--bg-blur, 0px)) brightness(var(--bg-brightness, 1));
@@ -256,8 +267,8 @@ body.closed .app { opacity: 0; transform: scale(.988); pointer-events: none; }
   flex-direction: column;
   padding: 0 0 16px;
   background: linear-gradient(180deg, rgba(9, 9, 12, .86) 0%, rgba(9, 9, 12, .62) 54%, rgba(8, 8, 11, .54) 100%);
-  backdrop-filter: blur(18px) saturate(118%);
-  -webkit-backdrop-filter: blur(18px) saturate(118%);
+  backdrop-filter: blur(8px) saturate(112%);
+  -webkit-backdrop-filter: blur(8px) saturate(112%);
   border-right: 1px solid var(--line);
   transition: margin-left var(--t-slow) var(--ease), opacity .28s ease;
   will-change: margin-left;
@@ -436,8 +447,8 @@ body.sidebar-collapsed .sidebar {
   background: linear-gradient(180deg, rgba(255, 255, 255, .045), rgba(255, 255, 255, 0) 42%), var(--card);
   border: 1px solid var(--line);
   box-shadow: 0 24px 60px rgba(0, 0, 0, .26), 0 2px 6px rgba(0, 0, 0, .16), inset 0 1px 0 rgba(255, 255, 255, .05);
-  backdrop-filter: blur(14px) saturate(118%);
-  -webkit-backdrop-filter: blur(14px) saturate(118%);
+  backdrop-filter: blur(5px) saturate(112%);
+  -webkit-backdrop-filter: blur(5px) saturate(112%);
   overflow: hidden;
   transition: border-color var(--t) ease, box-shadow var(--t) ease;
 }
@@ -677,8 +688,8 @@ body.sidebar-collapsed .sidebar {
   border-radius: var(--r-lg);
   border: 1px solid var(--line-2);
   background: rgba(12, 12, 17, .86);
-  backdrop-filter: blur(20px) saturate(120%);
-  -webkit-backdrop-filter: blur(20px) saturate(120%);
+  backdrop-filter: blur(12px) saturate(115%);
+  -webkit-backdrop-filter: blur(12px) saturate(115%);
   box-shadow: 0 -12px 40px rgba(0, 0, 0, .35), inset 0 1px 0 rgba(255, 255, 255, .06);
 }
 .save-state { display: inline-flex; align-items: center; gap: 9px; font-size: 12px; color: var(--dim); }
@@ -734,8 +745,8 @@ body.sidebar-collapsed .sidebar {
   background: var(--panel);
   border: 1px solid var(--line-2);
   border-radius: 12px;
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
   box-shadow: 0 20px 48px rgba(0, 0, 0, .58);
   animation: popIn .18s var(--ease);
   transform-origin: 50% 0;
@@ -772,8 +783,8 @@ body.sidebar-collapsed .sidebar {
   background: var(--panel);
   border: 1px solid var(--line-2);
   border-radius: var(--r-lg);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
   box-shadow: 0 24px 56px rgba(0, 0, 0, .58);
   overflow: hidden;
   animation: panelIn .26s var(--ease);
@@ -828,8 +839,8 @@ body.sidebar-collapsed .sidebar {
   border: 1px solid var(--line-2);
   border-left: 2px solid var(--tone, var(--accent));
   background: rgba(15, 14, 21, .97);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
   color: var(--text);
   font-size: 12px;
   line-height: 1.45;
