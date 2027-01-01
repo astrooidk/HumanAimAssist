@@ -69,6 +69,8 @@ Copy-Item $exportedModel (Join-Path $stage "models/sunxds_0.8.0.onnx") -Force
 Copy-Item "native/config.ini" (Join-Path $stage "config.ini") -Force
 Copy-Item "native/assist.ini" (Join-Path $stage "assist.ini") -Force
 Copy-Item "native/assets/ONNXRUNTIME-LICENSE.txt" (Join-Path $stage "assets/ONNXRUNTIME-LICENSE.txt") -Force
+New-Item -ItemType Directory -Force -Path (Join-Path $stage "hardware/teensy") | Out-Null
+Copy-Item "native/hardware/teensy/TeensyMouseRawHidBridge" (Join-Path $stage "hardware/teensy/TeensyMouseRawHidBridge") -Recurse -Force
 Copy-Item "README.txt" (Join-Path $stage "README.txt") -Force
 
 $smokeExe = Join-Path $stage "AimTrainer.exe"

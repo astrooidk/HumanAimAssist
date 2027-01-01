@@ -27,7 +27,8 @@ shift, and an option to use the measured gain instead of the FOV/DPI model.
 
 Mouse bridges and games
 -----------------------
-native/hardware/teensy/TeensyMouseRawHidBridge holds the Arduino/Teensy 4.1
+native/hardware/teensy/TeensyMouseRawHidBridge (hardware/teensy/
+TeensyMouseRawHidBridge in the packaged ZIP) holds the Arduino/Teensy 4.1
 firmware (TeensyMouseRawHidBridge.ino and name.c). Flash it with the Teensy
 USB Type set to a Raw HID + Mouse combination. The device enumerates as a
 genuine USB HID mouse; Jewware finds its Raw HID interface automatically in
@@ -108,7 +109,8 @@ Data and project layout
                            dropdowns, cards, scroll areas, tooltips.
 - native/src/win_main.cpp  Jewware window, pages and window procedures.
 - native/assist.ini ...... Model detection and cursor-assistance defaults.
-- native/hardware/teensy  Teensy Raw HID mouse-bridge firmware.
+- native/hardware/teensy  Teensy Raw HID mouse-bridge firmware (shipped in the
+                           package under hardware/teensy).
 - native/config.ini ...... Settings file created and checked by diagnostics.
 - native/assets/ ......... Third-party license notices.
 - native/build_windows.ps1 Windows export, build, test and packaging script.
