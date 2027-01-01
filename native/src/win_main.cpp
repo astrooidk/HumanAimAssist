@@ -1641,6 +1641,7 @@ struct PageCanvas {
 };
 
 float card_begin(PageCanvas& pc, float x, float y, float w, UiIcon icon, const char* title, const char* hint) {
+    (void)w;
     const float pad = sc(20.0F);
     const float cy = y + sc(17.0F);
     draw_ui_icon(pc.dl, icon, ImVec2(x + pad + sc(8.0F), cy + sc(10.0F)), sc(16.0F), c_white(0.72F), 1.8F);
@@ -2083,7 +2084,7 @@ void draw_assist_page(App& app, PageCanvas& pc, float left_x, float& left_y, flo
                               "Lead the cursor ahead of a moving target using its tracked velocity.");
         const bool prediction_on = settings.prediction_seconds > 0.0005;
         ui_checkbox_row(pc, left_x + padx, cy, inner_w, "assist_prediction_enabled", "Enabled", prediction_on, true,
-                        [&app, &settings, &last_prediction, prediction_on]() {
+                        [&app, &settings, prediction_on]() {
                             if (prediction_on) {
                                 last_prediction = settings.prediction_seconds;
                                 settings.prediction_seconds = 0.0;
@@ -2931,28 +2932,41 @@ void draw_header(App& app, ImDrawList* dl, ImVec2 size) {
     }
 }
 
-void draw_settings_footer(App& app, ImDrawList* dl, ImVec2 size) {
+void draw_settings_footer(App& app, ImVec2 size) {
     const float side_w = sc(268.0F);
     const float bar_h = sc(56.0F);
     const float bar_x = side_w + sc(30.0F);
     const float bar_w = size.x - bar_x - sc(22.0F);
     const float bar_y = size.y - bar_h - sc(16.0F);
+    ImGui::SetNextWindowPos(ImVec2(bar_x, bar_y), ImGuiCond_Always);
+    ImGui::SetNextWindowSize(ImVec2(bar_w, bar_h), ImGuiCond_Always);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0F, 0.0F));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0F);
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.0F, 0.0F, 0.0F, 0.0F));
+    ImGui::Begin("##settings_footer", nullptr,
+                 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoMove |
+                 ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse |
+                 ImGuiWindowFlags_NoNav);
+    ImGui::PopStyleColor();
+    ImGui::PopStyleVar(2);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const ImVec2 origin = ImGui::GetWindowPos();
     PageCanvas pc;
     pc.dl = dl;
-    dl->AddRectFilled(ImVec2(bar_x, bar_y), ImVec2(bar_x + bar_w, bar_y + bar_h), c_black(0.55F), sc(9.0F));
-    dl->AddRect(ImVec2(bar_x, bar_y), ImVec2(bar_x + bar_w, bar_y + bar_h), c_white(0.10F), sc(9.0F), std::max(1.0F, sc(1.0F)));
+    dl->AddRectFilled(origin, ImVec2(origin.x + bar_w, origin.y + bar_h), c_black(0.55F), sc(9.0F));
+    dl->AddRect(origin, ImVec2(origin.x + bar_w, origin.y + bar_h), c_white(0.10F), sc(9.0F), std::max(1.0F, sc(1.0F)));
     const ImU32 dot = app.assist_dirty ? c_amber() : c_mint();
-    dl->AddCircleFilled(ImVec2(bar_x + sc(20.0F), bar_y + bar_h * 0.5F), sc(4.0F), dot, 14);
-    draw_text(pc.dl, g_ui.medium, 12.0F, ImVec2(bar_x + sc(32.0F), bar_y + bar_h * 0.5F - sc(9.0F)),
+    dl->AddCircleFilled(ImVec2(origin.x + sc(20.0F), origin.y + bar_h * 0.5F), sc(4.0F), dot, 14);
+    draw_text(pc.dl, g_ui.medium, 12.0F, ImVec2(origin.x + sc(32.0F), origin.y + bar_h * 0.5F - sc(9.0F)),
               app.assist_dirty ? c_amber(0.95F) : c_white(0.58F), app.assist_dirty ? "Unsaved changes" : "No unsaved changes");
     const float btn_h = sc(34.0F);
-    const float btn_y = bar_y + (bar_h - btn_h) * 0.5F;
+    const float btn_y = origin.y + (bar_h - btn_h) * 0.5F;
     const float save_w = sc(132.0F);
     const float defaults_w = sc(150.0F);
-    if (ui_button_at(pc, bar_x + bar_w - save_w - sc(14.0F), btn_y, save_w, btn_h, "footer_save", "Save & apply", 1, true)) {
+    if (ui_button_at(pc, origin.x + bar_w - save_w - sc(14.0F), btn_y, save_w, btn_h, "footer_save", "Save & apply", 1, true)) {
         save_assist(app);
     }
-    if (ui_button_at(pc, bar_x + bar_w - save_w - defaults_w - sc(22.0F), btn_y, defaults_w, btn_h, "footer_defaults",
+    if (ui_button_at(pc, origin.x + bar_w - save_w - defaults_w - sc(22.0F), btn_y, defaults_w, btn_h, "footer_defaults",
                      "Restore defaults", 0, true)) {
         ask_confirm(app, "Restore assist defaults?",
                     "Every assist setting returns to its built-in default. Current edits are replaced.",
@@ -2964,6 +2978,7 @@ void draw_settings_footer(App& app, ImDrawList* dl, ImVec2 size) {
                         report(app, "Assist settings restored to defaults. Save to keep them.", 2);
                     });
     }
+    ImGui::End();
 }
 
 void draw_page(App& app, ImVec2 size) {
@@ -3203,7 +3218,7 @@ void draw_root(App& app) {
     draw_sidebar(app, dl, size);
     draw_header(app, dl, size);
     draw_page(app, size);
-    if (app.page == Page::AssistSettings) draw_settings_footer(app, dl, size);
+    if (app.page == Page::AssistSettings) draw_settings_footer(app, size);
     ImGui::End();
 
     draw_overlays(app, size);

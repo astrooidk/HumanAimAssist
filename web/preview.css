@@ -43,7 +43,7 @@
   --ghost: rgba(255, 255, 255, .26);
   --line: rgba(255, 255, 255, .065);
   --line-2: rgba(255, 255, 255, .11);
-  --card: rgba(11, 11, 15, .50);
+  --card: rgba(10, 10, 14, .60);
   --card-2: rgba(20, 20, 26, .92);
   --inset: rgba(0, 0, 0, .32);
   --control: rgba(255, 255, 255, .08);
@@ -159,7 +159,7 @@ body.closed .app { opacity: 0; transform: scale(.988); pointer-events: none; }
   display: flex;
   flex-direction: column;
   padding: 0 0 14px;
-  background: linear-gradient(180deg, rgba(12, 12, 15, .88) 0%, rgba(10, 10, 13, .68) 52%, rgba(8, 8, 11, .58) 100%);
+  background: linear-gradient(180deg, rgba(10, 10, 13, .92) 0%, rgba(9, 9, 12, .74) 52%, rgba(8, 8, 11, .64) 100%);
   backdrop-filter: blur(16px) saturate(115%);
   -webkit-backdrop-filter: blur(16px) saturate(115%);
   clip-path: polygon(0 0, 258px 0, 266px 3%, 256px 6%, 269px 9.5%, 258px 13%, 270px 17%, 257px 20.5%, 264px 24%, 254px 28%, 269px 32%, 259px 36%, 270px 40%, 256px 44%, 265px 48%, 253px 52%, 268px 56%, 257px 60%, 270px 64%, 255px 68%, 266px 72%, 257px 76%, 270px 80%, 258px 84%, 268px 88%, 256px 92%, 265px 96%, 259px 100%, 0 100%);
@@ -313,17 +313,8 @@ body.closed .app { opacity: 0; transform: scale(.988); pointer-events: none; }
 .page-grid > .col > .card,
 .page-grid > .card,
 .page-grid > .savebar {
-  animation: cardIn .42s cubic-bezier(.22, 1, .36, 1) both;
+  animation: cardIn .4s cubic-bezier(.22, 1, .36, 1);
 }
-.page-grid > .col:nth-child(1) > .card:nth-child(1) { animation-delay: .02s; }
-.page-grid > .col:nth-child(1) > .card:nth-child(2) { animation-delay: .06s; }
-.page-grid > .col:nth-child(1) > .card:nth-child(3) { animation-delay: .1s; }
-.page-grid > .col:nth-child(1) > .card:nth-child(4) { animation-delay: .14s; }
-.page-grid > .col:nth-child(2) > .card:nth-child(1) { animation-delay: .05s; }
-.page-grid > .col:nth-child(2) > .card:nth-child(2) { animation-delay: .09s; }
-.page-grid > .col:nth-child(2) > .card:nth-child(3) { animation-delay: .13s; }
-.page-grid > .col:nth-child(2) > .card:nth-child(4) { animation-delay: .17s; }
-.page-grid > .savebar { animation-delay: .12s; }
 @keyframes cardIn {
   from { opacity: 0; transform: translateY(10px) scale(.995); }
   to { opacity: 1; transform: none; }
@@ -338,8 +329,8 @@ body.closed .app { opacity: 0; transform: scale(.988); pointer-events: none; }
   background: linear-gradient(180deg, rgba(255, 255, 255, .025), rgba(255, 255, 255, 0) 46%), var(--card);
   border: 1px solid var(--line);
   box-shadow: 0 18px 40px rgba(0, 0, 0, .30), inset 0 1px 0 rgba(255, 255, 255, .04);
-  backdrop-filter: blur(7px) saturate(110%);
-  -webkit-backdrop-filter: blur(7px) saturate(110%);
+  backdrop-filter: blur(10px) saturate(110%);
+  -webkit-backdrop-filter: blur(10px) saturate(110%);
   overflow: hidden;
   transition: border-color .28s ease, box-shadow .28s ease, background-color .28s ease;
 }
