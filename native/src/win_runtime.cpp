@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <memory>
 #include <mutex>
 #include <stdexcept>
@@ -22,6 +23,9 @@
 #include <windows.h>
 #include <d3d11.h>
 #include <dxgi1_2.h>
+#include <hidpi.h>
+#include <hidsdi.h>
+#include <setupapi.h>
 #include <wrl/client.h>
 
 namespace aimtrainer {
@@ -388,6 +392,184 @@ bool run_model_inference_smoke_test(const std::filesystem::path& model_path, std
     }
 }
 
+#pragma pack(push, 1)
+struct TeensyHostPacket {
+    std::uint16_t magic;
+    std::uint8_t version;
+    std::uint8_t command;
+    std::uint8_t button_mask;
+    std::int16_t dx;
+    std::int16_t dy;
+    std::int16_t wheel;
+    std::int16_t wheel_h;
+    std::uint32_t sequence;
+    std::uint8_t reserved[47];
+};
+#pragma pack(pop)
+static_assert(sizeof(TeensyHostPacket) == 64, "Teensy Raw HID host packet must be 64 bytes");
+
+// Sends relative mouse movement to the game. Automatic mode prefers the Teensy
+// Raw HID bridge (a separate hardware mouse, visible to every game) and falls
+// back to the standard Windows mouse_event path used by the Python project.
+class MouseOutput {
+public:
+    MouseOutput() = default;
+    MouseOutput(const MouseOutput&) = delete;
+    MouseOutput& operator=(const MouseOutput&) = delete;
+    ~MouseOutput() { close_device(); }
+
+    void configure(int backend) noexcept {
+        backend = std::clamp(backend, 0, 2);
+        if (backend != backend_) {
+            backend_ = backend;
+            if (backend_ != 0) close_device();
+            last_search_ = Clock::time_point{};
+        }
+        if (backend_ == 0 && device_ == INVALID_HANDLE_VALUE &&
+            Clock::now() - last_search_ >= std::chrono::seconds(2)) {
+            last_search_ = Clock::now();
+            open_device();
+        }
+    }
+
+    void release() noexcept { close_device(); }
+
+    [[nodiscard]] bool move(int dx, int dy) noexcept {
+        if (dx == 0 && dy == 0) return true;
+        if (backend_ == 0) {
+            if (device_ != INVALID_HANDLE_VALUE && write_teensy(dx, dy)) {
+                ++moves_;
+                return true;
+            }
+            if (device_ == INVALID_HANDLE_VALUE &&
+                Clock::now() - last_search_ >= std::chrono::seconds(2)) {
+                last_search_ = Clock::now();
+                open_device();
+                if (device_ != INVALID_HANDLE_VALUE && write_teensy(dx, dy)) {
+                    ++moves_;
+                    return true;
+                }
+            }
+            mouse_event(MOUSEEVENTF_MOVE, static_cast<DWORD>(dx), static_cast<DWORD>(dy), 0, 0);
+            ++moves_;
+            return true;
+        }
+        if (backend_ == 2) {
+            INPUT input{};
+            input.type = INPUT_MOUSE;
+            input.mi.dx = dx;
+            input.mi.dy = dy;
+            input.mi.dwFlags = MOUSEEVENTF_MOVE;
+            if (SendInput(1, &input, sizeof(INPUT)) != 1) return false;
+            ++moves_;
+            return true;
+        }
+        mouse_event(MOUSEEVENTF_MOVE, static_cast<DWORD>(dx), static_cast<DWORD>(dy), 0, 0);
+        ++moves_;
+        return true;
+    }
+
+    [[nodiscard]] std::uint64_t moves() const noexcept { return moves_; }
+
+    [[nodiscard]] std::string name() const {
+        if (backend_ == 2) return "Windows SendInput";
+        if (backend_ == 0 && device_ != INVALID_HANDLE_VALUE) return "Teensy Raw HID";
+        return "Windows mouse_event";
+    }
+
+private:
+    void close_device() noexcept {
+        if (device_ != INVALID_HANDLE_VALUE) {
+            CloseHandle(device_);
+            device_ = INVALID_HANDLE_VALUE;
+        }
+    }
+
+    void open_device() noexcept {
+        close_device();
+        try {
+            GUID hid_guid{};
+            HidD_GetHidGuid(&hid_guid);
+            HDEVINFO info = SetupDiGetClassDevsW(&hid_guid, nullptr, nullptr, DIGCF_PRESENT | DIGCF_DEVICEINTERFACE);
+            if (info == INVALID_HANDLE_VALUE) return;
+            SP_DEVICE_INTERFACE_DATA interface_data{};
+            interface_data.cbSize = sizeof(interface_data);
+            for (DWORD index = 0; SetupDiEnumDeviceInterfaces(info, nullptr, &hid_guid, index, &interface_data); ++index) {
+                DWORD needed = 0;
+                SetupDiGetDeviceInterfaceDetailW(info, &interface_data, nullptr, 0, &needed, nullptr);
+                if (needed == 0) continue;
+                std::vector<std::uint8_t> buffer(needed);
+                auto* detail = reinterpret_cast<SP_DEVICE_INTERFACE_DETAIL_DATA_W*>(buffer.data());
+                detail->cbSize = sizeof(SP_DEVICE_INTERFACE_DETAIL_DATA_W);
+                if (!SetupDiGetDeviceInterfaceDetailW(info, &interface_data, detail, needed, nullptr, nullptr)) continue;
+                HANDLE handle = CreateFileW(detail->DevicePath, GENERIC_WRITE | GENERIC_READ,
+                                            FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
+                if (handle == INVALID_HANDLE_VALUE) continue;
+                HIDD_ATTRIBUTES attributes{};
+                attributes.Size = sizeof(attributes);
+                bool match = false;
+                if (HidD_GetAttributes(handle, &attributes)) {
+                    // PJRC Teensy RawHID
+                    if (attributes.VendorID == 0x16C0 && attributes.ProductID == 0x0487) match = true;
+                }
+                if (!match) {
+                    PHIDP_PREPARSED_DATA preparsed = nullptr;
+                    if (HidD_GetPreparsedData(handle, &preparsed) && preparsed != nullptr) {
+                        HIDP_CAPS caps{};
+                        if (HidP_GetCaps(preparsed, &caps) == HIDP_STATUS_SUCCESS &&
+                            caps.UsagePage == 0xFFAB && caps.Usage == 0x0200) {
+                            match = true;
+                        }
+                        HidD_FreePreparsedData(preparsed);
+                    }
+                }
+                if (match) {
+                    device_ = handle;
+                    sequence_ = 1;
+                    break;
+                }
+                CloseHandle(handle);
+            }
+            SetupDiDestroyDeviceInfoList(info);
+        } catch (...) {
+            close_device();
+        }
+    }
+
+    bool write_teensy(int dx, int dy) noexcept {
+        if (device_ == INVALID_HANDLE_VALUE) return false;
+        TeensyHostPacket packet{};
+        packet.magic = 0x3448;
+        packet.version = 1;
+        packet.command = 1;  // COMMAND_MOVE
+        packet.button_mask = 0;
+        packet.dx = static_cast<std::int16_t>(std::clamp(dx, -32768, 32767));
+        packet.dy = static_cast<std::int16_t>(std::clamp(dy, -32768, 32767));
+        packet.sequence = sequence_++;
+        std::uint8_t report[1 + sizeof(TeensyHostPacket)]{};
+        report[0] = 0;  // HID report ID for devices without numbered reports
+        std::memcpy(report + 1, &packet, sizeof(packet));
+        DWORD written = 0;
+        if (WriteFile(device_, report, static_cast<DWORD>(sizeof(report)), &written, nullptr) &&
+            written == sizeof(report)) {
+            return true;
+        }
+        written = 0;
+        if (WriteFile(device_, &packet, static_cast<DWORD>(sizeof(packet)), &written, nullptr) &&
+            written == sizeof(packet)) {
+            return true;
+        }
+        close_device();
+        return false;
+    }
+
+    int backend_{0};
+    HANDLE device_{INVALID_HANDLE_VALUE};
+    Clock::time_point last_search_{};
+    std::uint32_t sequence_{1};
+    std::uint64_t moves_{0};
+};
+
 class DetectionRuntime::Impl {
 public:
     ~Impl() { stop(); }
@@ -407,6 +589,7 @@ public:
             std::lock_guard<std::mutex> lock(mutex_);
             settings_ = normalize_settings(std::move(initial_settings));
             paused_ = false;
+            calibration_command_ = 0;
             status_ = {};
             status_.running = true;
             status_.model_name = settings_.model_name;
@@ -455,6 +638,16 @@ public:
                                   "Resumed — hold the activation key to enable cursor assistance";
     }
 
+    void start_calibration() noexcept {
+        std::lock_guard<std::mutex> lock(mutex_);
+        calibration_command_ = 1;
+    }
+
+    void cancel_calibration() noexcept {
+        std::lock_guard<std::mutex> lock(mutex_);
+        calibration_command_ = 2;
+    }
+
     [[nodiscard]] RuntimeStatus status() const {
         std::lock_guard<std::mutex> lock(mutex_);
         return status_;
@@ -469,6 +662,7 @@ private:
         status_.paused = false;
         status_.aiming = false;
         status_.activation_held = false;
+        status_.calibrating = false;
         status_.error = message;
         status_.reason = "Could not start";
     }
@@ -511,12 +705,55 @@ private:
             std::uint64_t total_inference_frames = 0;
             double capture_fps = 0.0;
             double inference_fps = 0.0;
+            MouseOutput mouse_output;
+            int configured_backend = -1;
+            std::uint64_t input_failures = 0;
+            bool calibration_active = false;
+            int calibration_stage = 0;  // 0 waiting for a target, 1 probe sent, 2 settling
+            int calibration_probes = 0;
+            double calibration_sent = 0.0;
+            double calibration_pending_sent = 0.0;
+            double calibration_observed = 0.0;
+            std::int64_t calibration_track = -1;
+            float calibration_start_x = 0.0F;
+            std::string calibration_message;
+            double last_calibration_result = 0.0;
+            bool calibration_finished = false;
+            auto calibration_started_at = Clock::now();
+            auto calibration_wait_until = Clock::now();
 
             while (!stop_token.stop_requested()) {
+                int calibration_command = 0;
                 {
                     std::lock_guard<std::mutex> lock(mutex_);
                     settings = settings_;
                     paused = paused_;
+                    calibration_command = calibration_command_;
+                    calibration_command_ = 0;
+                }
+                if (settings.mouse_backend != configured_backend) {
+                    configured_backend = settings.mouse_backend;
+                    mouse_output.configure(configured_backend);
+                }
+                if (calibration_command == 1 && !calibration_active) {
+                    calibration_active = true;
+                    calibration_stage = 0;
+                    calibration_probes = 0;
+                    calibration_sent = 0.0;
+                    calibration_pending_sent = 0.0;
+                    calibration_observed = 0.0;
+                    calibration_track = -1;
+                    last_calibration_result = 0.0;
+                    calibration_finished = false;
+                    calibration_message = "Hold the activation key while a target is visible";
+                    calibration_started_at = Clock::now();
+                } else if (calibration_command == 2 && calibration_active) {
+                    calibration_active = false;
+                    calibration_message = "Calibration cancelled";
+                }
+                if (calibration_active && (paused || stop_token.stop_requested())) {
+                    calibration_active = false;
+                    calibration_message = "Calibration stopped";
                 }
                 if ((GetAsyncKeyState(settings.pause_key) & 0x8000) != 0) {
                     if (!pause_key_was_down) {
@@ -570,22 +807,6 @@ private:
                     locked_track_id.reset();
                 }
 
-                bool pause_key_down = (GetAsyncKeyState(settings.pause_key) & 0x8000) != 0;
-                if (pause_key_down && !pause_key_was_down) {
-                    paused = !paused;
-                    {
-                        std::lock_guard<std::mutex> lock(mutex_);
-                        paused_ = paused;
-                    }
-                    tracker.reset();
-                    locked_track_id.reset();
-                    aim_state = {};
-                    residual_x = 0.0;
-                    residual_y = 0.0;
-                }
-                pause_key_was_down = pause_key_down;
-                if ((GetAsyncKeyState(settings.exit_key) & 0x8000) != 0 && !exit_key_was_down) break;
-
                 {
                     std::lock_guard<std::mutex> lock(mutex_);
                     settings = settings_;
@@ -607,22 +828,96 @@ private:
                 }
                 const bool activation_held = !stop_token.stop_requested() &&
                     (GetAsyncKeyState(settings.activation_key) & 0x8000) != 0;
-                const auto movement = cursor_delta(selected_target, frame.width, frame.height,
-                                                   settings, activation_held, paused, aim_state);
-                if (!stop_token.stop_requested() && activation_held && !paused && selected_target) {
+                mouse_output.configure(settings.mouse_backend);
+                if (calibration_active) {
+                    const auto cal_now = Clock::now();
+                    const double elapsed = std::chrono::duration<double>(cal_now - calibration_started_at).count();
+                    if (calibration_stage == 0) {
+                        if (activation_held && selected_target &&
+                            selected_target->detection_index < detections.size()) {
+                            calibration_track = detections[selected_target->detection_index].track_id;
+                            calibration_start_x = selected_target->aim_point.x;
+                            const int probe_counts = 24;
+                            if (mouse_output.move(probe_counts, 0)) {
+                                calibration_pending_sent = static_cast<double>(probe_counts);
+                                calibration_stage = 1;
+                                calibration_wait_until = cal_now + std::chrono::milliseconds(110);
+                                calibration_message = "Measuring target movement";
+                            } else {
+                                ++input_failures;
+                                calibration_message = "Windows refused synthetic mouse input";
+                            }
+                        } else if (!activation_held) {
+                            calibration_message = "Hold the activation key while a target is visible";
+                        }
+                        if (calibration_active && elapsed > 20.0) {
+                            calibration_active = false;
+                            calibration_message = "Calibration timed out — no stable target was seen";
+                        }
+                    } else if (calibration_stage == 1) {
+                        if (cal_now >= calibration_wait_until) calibration_stage = 2;
+                    } else {
+                        std::optional<float> moved_x;
+                        for (const auto& detection : detections) {
+                            if (calibration_track >= 0 && detection.track_id == calibration_track) {
+                                moved_x = detection.center().x;
+                                break;
+                            }
+                        }
+                        if (!moved_x) {
+                            calibration_pending_sent = 0.0;
+                            calibration_stage = 0;
+                            calibration_message = "Target lost — hold the activation key on a visible target";
+                        } else {
+                            const double shift = std::abs(static_cast<double>(calibration_start_x - *moved_x));
+                            calibration_sent += calibration_pending_sent;
+                            calibration_pending_sent = 0.0;
+                            calibration_observed += shift;
+                            ++calibration_probes;
+                            if (calibration_probes >= 3) {
+                                const double estimate = estimate_counts_per_pixel(calibration_sent, calibration_observed, 0.0);
+                                calibration_active = false;
+                                if (estimate > 0.0) {
+                                    calibration_message = "Calibration complete";
+                                    last_calibration_result = estimate;
+                                    calibration_finished = true;
+                                    calibration_probes = 3;
+                                    {
+                                        std::lock_guard<std::mutex> lock(mutex_);
+                                        settings_.calibration_enabled = true;
+                                        settings_.counts_per_pixel = estimate;
+                                    }
+                                    settings.calibration_enabled = true;
+                                    settings.counts_per_pixel = estimate;
+                                } else {
+                                    calibration_message = "Calibration saw no consistent target movement — check the mouse output";
+                                }
+                            } else {
+                                calibration_stage = 0;
+                                calibration_message = "Hold steady — measuring (" + std::to_string(calibration_probes) + "/3)";
+                            }
+                        }
+                        if (calibration_active && elapsed > 20.0) {
+                            calibration_active = false;
+                            calibration_message = "Calibration timed out — try again with the target in view";
+                        }
+                    }
+                    residual_x = 0.0;
+                    residual_y = 0.0;
+                    aim_state = {};
+                } else if (!stop_token.stop_requested() && activation_held && !paused && selected_target) {
+                    const auto movement = cursor_delta(selected_target, frame.width, frame.height,
+                                                       settings, activation_held, paused, aim_state);
                     residual_x += movement.x;
                     residual_y += movement.y;
                     const int move_x = static_cast<int>(std::trunc(residual_x));
                     const int move_y = static_cast<int>(std::trunc(residual_y));
-                    residual_x -= move_x;
-                    residual_y -= move_y;
                     if (move_x != 0 || move_y != 0) {
-                        INPUT input{};
-                        input.type = INPUT_MOUSE;
-                        input.mi.dx = move_x;
-                        input.mi.dy = move_y;
-                        input.mi.dwFlags = MOUSEEVENTF_MOVE;
-                        if (SendInput(1, &input, sizeof(INPUT)) != 1) {
+                        if (mouse_output.move(move_x, move_y)) {
+                            residual_x -= move_x;
+                            residual_y -= move_y;
+                        } else {
+                            ++input_failures;
                             residual_x = 0.0;
                             residual_y = 0.0;
                         }
@@ -630,6 +925,7 @@ private:
                 } else {
                     residual_x = 0.0;
                     residual_y = 0.0;
+                    aim_state = {};
                 }
 
                 const auto now = Clock::now();
@@ -650,7 +946,17 @@ private:
                 status.model_ready = true;
                 status.paused = paused;
                 status.activation_held = activation_held;
-                status.aiming = activation_held && selected_target.has_value() && !paused;
+                status.aiming = !calibration_active && activation_held && selected_target.has_value() && !paused;
+                status.calibrating = calibration_active;
+                status.calibration_progress = calibration_active
+                    ? static_cast<float>(std::clamp(static_cast<double>(calibration_probes) / 3.0, 0.0, 1.0))
+                    : (calibration_finished ? 1.0F : 0.0F);
+                status.calibration_message = calibration_message;
+                status.calibration_result = last_calibration_result;
+                status.calibration_finished = calibration_finished;
+                status.moves_sent = mouse_output.moves();
+                status.input_failures = input_failures;
+                status.mouse_backend = mouse_output.name();
                 status.detection_count = static_cast<int>(detections.size());
                 status.inference_frames = total_inference_frames;
                 status.capture_fps = capture_fps;
@@ -660,14 +966,23 @@ private:
                 status.overlay_x = capture->left();
                 status.overlay_y = capture->top();
                 status.detections = paused ? std::vector<Detection>{} : std::move(detections);
-                status.selected_target = paused ? std::optional<TargetSelection>{} : selected_target;
+                status.selected_target = paused || calibration_active
+                    ? std::optional<TargetSelection>{} : selected_target;
                 if (paused) {
                     status.reason = "Paused — cursor assistance is off; press the pause key or Resume to continue";
                     status.detection_count = 0;
+                } else if (calibration_active) {
+                    status.reason = calibration_message.empty()
+                        ? std::string("Calibrating — hold the activation key on a visible target")
+                        : calibration_message;
                 } else if (status.aiming) {
-                    status.reason = "ASSIST ACTIVE — holding the target; release the activation key to stop";
+                    if (input_failures > 0 && mouse_output.moves() == 0) {
+                        status.reason = "Assistance active — Windows refused synthetic mouse input; try the Teensy bridge or run as administrator";
+                    } else {
+                        status.reason = "ASSIST ACTIVE — tracking the target; release the activation key to stop";
+                    }
                 } else if (activation_held) {
-                    status.reason = "Activation held — waiting for an eligible detection inside the aim radius";
+                    status.reason = "Activation held — waiting for a detection";
                 } else {
                     status.reason = "IDLE — hold the activation key to enable cursor assistance";
                 }
@@ -684,12 +999,14 @@ private:
                     }
                 }
             }
+            mouse_output.release();
             std::lock_guard<std::mutex> lock(mutex_);
             paused_ = false;
             status_.running = false;
             status_.paused = false;
             status_.aiming = false;
             status_.activation_held = false;
+            status_.calibrating = false;
             if (status_.error.empty()) status_.reason = "Stopped";
         } catch (const std::exception& exception) {
             set_status_error(std::string("Detection stopped: ") + exception.what());
@@ -702,6 +1019,7 @@ private:
     DetectionSettings settings_;
     RuntimeStatus status_;
     bool paused_{};
+    int calibration_command_{};
     std::jthread worker_;
 };
 
@@ -717,6 +1035,8 @@ bool DetectionRuntime::start(const std::filesystem::path& model_path,
 void DetectionRuntime::stop() noexcept { impl_->stop(); }
 void DetectionRuntime::update_settings(DetectionSettings settings) { impl_->update_settings(std::move(settings)); }
 void DetectionRuntime::set_paused(bool paused) noexcept { impl_->set_paused(paused); }
+void DetectionRuntime::start_calibration() noexcept { impl_->start_calibration(); }
+void DetectionRuntime::cancel_calibration() noexcept { impl_->cancel_calibration(); }
 RuntimeStatus DetectionRuntime::status() const { return impl_->status(); }
 
 }  // namespace aimtrainer

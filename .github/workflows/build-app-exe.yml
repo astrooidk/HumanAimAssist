@@ -92,6 +92,7 @@ jobs:
             dist/AimTrainer/AimTrainer.exe
             dist/AimTrainer/AimTrainer.exe.sha256
             dist/AimTrainer.zip
+            dist/ui-screens/*.bmp
           if-no-files-found: error
           retention-days: 30
 

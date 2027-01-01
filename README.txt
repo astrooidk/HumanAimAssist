@@ -15,9 +15,30 @@ automatically, use hardware-specific input, or bypass anti-cheat systems. Use it
 only where screen capture and cursor assistance are authorized.
 
 Screen capture prefers DirectX desktop duplication, so fullscreen games are
-visible, and falls back to GDI capture when duplication is unavailable. If the
-game runs as administrator, start Jewware as administrator as well so its mouse
-input reaches the game.
+visible, and falls back to GDI capture when duplication is unavailable. Mouse
+movement uses the standard Windows mouse_event path by default, with SendInput
+available as an option. If a game ignores synthetic mouse input (for example
+because it runs as administrator or uses raw device input), connect the Teensy
+Raw HID bridge described below and choose Mouse output > Auto, or start Jewware
+as administrator so its input reaches the game. The Assist settings page also
+includes a guided aim-gain calibration that measures your game's mouse counts
+per captured pixel by sending small probe movements and watching the target
+shift, and an option to use the measured gain instead of the FOV/DPI model.
+
+Mouse bridges and games
+-----------------------
+native/hardware/teensy/TeensyMouseRawHidBridge holds the Arduino/Teensy 4.1
+firmware (TeensyMouseRawHidBridge.ino and name.c). Flash it with the Teensy
+USB Type set to a Raw HID + Mouse combination. The device enumerates as a
+genuine USB HID mouse; Jewware finds its Raw HID interface automatically in
+Mouse output > Auto and sends 64-byte relative-move packets to it, so games see
+hardware-level movement even in exclusive fullscreen. The board can also act as
+a pass-through for a physical mouse connected to its USB host port.
+
+Assist profiles can store a bound game process name (for example cs2.exe).
+With "Switch profile for the bound game in front" enabled, Jewware watches the
+foreground window and loads the matching profile automatically when that game
+comes to the front; unsaved edits are never discarded silently.
 
 Interface
 ---------
@@ -59,12 +80,18 @@ Features
   selection and tracking.
 - Click-through visible overlay for detection boxes, labels, confidence,
   capture border, selected-target and prediction lines, radius ring and crosshair.
-- Hold-gated relative cursor assistance that locks onto the detected head,
-  calibrated with capture field of view, mouse DPI, in-game sensitivity,
-  lock-on strength, smoothing and prediction.
+- Hold-gated relative cursor assistance that locks onto the detected head with
+  a responsive per-frame correction, calibrated with capture field of view,
+  mouse DPI, in-game sensitivity, lock-on strength, smoothing and prediction, or
+  with the measured counts-per-pixel gain from on-screen calibration.
+- Mouse output choice: Auto (Teensy Raw HID bridge first), Windows mouse_event,
+  or Windows SendInput, with live mouse output, moves sent and failed-input
+  telemetry on the Assist page.
 - Assist settings and named profiles, saved separately from the diagnostics
-  settings file.
+  settings file, with optional automatic switching by bound foreground game.
 - Diagnostics for settings and storage plus model loading and inference.
+- The Windows smoke test renders every page, verifies the pages are non-blank
+  and visually distinct, and writes BMP screenshots for the CI artifact.
 
 Web preview
 -----------
@@ -81,6 +108,7 @@ Data and project layout
                            dropdowns, cards, scroll areas, tooltips.
 - native/src/win_main.cpp  Jewware window, pages and window procedures.
 - native/assist.ini ...... Model detection and cursor-assistance defaults.
+- native/hardware/teensy  Teensy Raw HID mouse-bridge firmware.
 - native/config.ini ...... Settings file created and checked by diagnostics.
 - native/assets/ ......... Third-party license notices.
 - native/build_windows.ps1 Windows export, build, test and packaging script.

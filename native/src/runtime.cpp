@@ -202,7 +202,7 @@ bool write_detection_settings(const std::filesystem::path& path,
                << "activation_key = " << virtual_key_text(settings.activation_key) << "\n"
                << "pause_key = " << virtual_key_text(settings.pause_key) << "\n"
                << "exit_key = " << virtual_key_text(settings.exit_key) << "\n"
-               << std::fixed << std::setprecision(3)
+               << std::fixed << std::setprecision(4)
                << "sensitivity = " << settings.sensitivity << "\n"
                << "smoothing = " << settings.smoothing << "\n"
                << "prediction_seconds = " << settings.prediction_seconds << "\n"
@@ -210,6 +210,11 @@ bool write_detection_settings(const std::filesystem::path& path,
                << "fov_degrees = " << settings.fov_degrees << "\n"
                << "mouse_dpi = " << settings.mouse_dpi << "\n"
                << "game_sensitivity = " << settings.game_sensitivity << "\n"
+               << "calibration_enabled = " << (settings.calibration_enabled ? "true" : "false") << "\n"
+               << "counts_per_pixel = " << settings.counts_per_pixel << "\n"
+               << "auto_switch_profiles = " << (settings.auto_switch_profiles ? "true" : "false") << "\n"
+               << "mouse_backend = " << settings.mouse_backend << "\n"
+               << "game_process = " << settings.game_process << "\n"
                << "lock_target = " << (settings.lock_target ? "true" : "false") << "\n"
                << "include_training_targets = " << (settings.include_training_targets ? "true" : "false") << "\n"
                << "prefer_head_point = " << (settings.prefer_head_point ? "true" : "false") << "\n\n"
@@ -311,6 +316,10 @@ DetectionSettings normalize_settings(DetectionSettings settings) noexcept {
     settings.mouse_dpi = std::clamp(settings.mouse_dpi, 100, 3200);
     if (!std::isfinite(settings.game_sensitivity)) settings.game_sensitivity = 1.0;
     settings.game_sensitivity = std::clamp(settings.game_sensitivity, 0.1, 10.0);
+    if (!std::isfinite(settings.counts_per_pixel)) settings.counts_per_pixel = 0.0;
+    settings.counts_per_pixel = std::clamp(settings.counts_per_pixel, 0.0, 50.0);
+    settings.mouse_backend = std::clamp(settings.mouse_backend, 0, 2);
+    settings.game_process = sanitize_process_name(settings.game_process);
     settings.crosshair_size = std::clamp(settings.crosshair_size, 3, 80);
     settings.crosshair_width = std::clamp(settings.crosshair_width, 1, 8);
     if (!std::isfinite(settings.crosshair_period)) settings.crosshair_period = 4.0;
@@ -590,60 +599,65 @@ std::optional<TargetSelection> select_target(const std::vector<Detection>& detec
     const float radius_squared = settings.aim_radius > 0
         ? static_cast<float>(settings.aim_radius) * static_cast<float>(settings.aim_radius)
         : std::numeric_limits<float>::infinity();
+    const float seconds = static_cast<float>(settings.prediction_seconds);
 
     std::vector<TargetSelection> candidates;
     candidates.reserve(detections.size());
-    for (std::size_t index = 0; index < detections.size(); ++index) {
-        const auto& detection = detections[index];
-        const bool is_head = detection.class_id == 1;
-        const bool is_training_target = detection.class_id == 5 || detection.class_id == 6;
-        if (is_head && !settings.prefer_head_point) continue;
-        if (detection.class_id != 0 && !is_head && !(settings.include_training_targets && is_training_target)) continue;
+    const auto collect = [&](bool accept_any_class) {
+        for (std::size_t index = 0; index < detections.size(); ++index) {
+            const auto& detection = detections[index];
+            const bool is_head = detection.class_id == 1;
+            const bool is_person = detection.class_id == 0;
+            const bool is_training_target = detection.class_id == 5 || detection.class_id == 6;
+            const bool allowed = accept_any_class || is_person ||
+                                 (is_head && settings.prefer_head_point) ||
+                                 (settings.include_training_targets && is_training_target);
+            if (!allowed) continue;
 
-        PointF aim_point = detection.center();
-        if (!is_head) {
-            // Aim near the top of the body box, where the head is.
-            aim_point.y = detection.top + static_cast<float>(settings.body_point_offset) * detection.height();
-        }
-        float distance_x = aim_point.x - center.x;
-        float distance_y = aim_point.y - center.y;
-        float distance_squared = distance_x * distance_x + distance_y * distance_y;
-        if (distance_squared > radius_squared) continue;
+            PointF aim_point = detection.center();
+            if (is_person) {
+                // Aim near the top of the body box, where the head is.
+                aim_point.y = detection.top + static_cast<float>(settings.body_point_offset) * detection.height();
+            }
+            float distance_x = aim_point.x - center.x;
+            float distance_y = aim_point.y - center.y;
+            float distance_squared = distance_x * distance_x + distance_y * distance_y;
+            if (distance_squared > radius_squared) continue;
 
-        if (!is_head && settings.prefer_head_point) {
-            std::optional<std::size_t> closest_head;
-            float closest_head_distance = std::numeric_limits<float>::infinity();
-            for (std::size_t head_index = 0; head_index < detections.size(); ++head_index) {
-                const auto& head = detections[head_index];
-                if (head.class_id != 1) continue;
-                const auto head_center = head.center();
-                if (head_center.x < detection.left || head_center.x > detection.right ||
-                    head_center.y < detection.top || head_center.y > detection.bottom) continue;
-                const float dx = head_center.x - center.x;
-                const float dy = head_center.y - center.y;
-                const float head_distance = dx * dx + dy * dy;
-                if (head_distance < closest_head_distance) {
-                    closest_head_distance = head_distance;
-                    closest_head = head_index;
+            if (is_person && settings.prefer_head_point) {
+                std::optional<std::size_t> closest_head;
+                float closest_head_distance = std::numeric_limits<float>::infinity();
+                for (std::size_t head_index = 0; head_index < detections.size(); ++head_index) {
+                    const auto& head = detections[head_index];
+                    if (head.class_id != 1) continue;
+                    const auto head_center = head.center();
+                    if (head_center.x < detection.left || head_center.x > detection.right ||
+                        head_center.y < detection.top || head_center.y > detection.bottom) continue;
+                    const float dx = head_center.x - center.x;
+                    const float dy = head_center.y - center.y;
+                    const float head_distance = dx * dx + dy * dy;
+                    if (head_distance < closest_head_distance) {
+                        closest_head_distance = head_distance;
+                        closest_head = head_index;
+                    }
+                }
+                if (closest_head) {
+                    const auto& head = detections[*closest_head];
+                    const PointF head_point = head.center();
+                    const float hx = head_point.x - center.x;
+                    const float hy = head_point.y - center.y;
+                    if (hx * hx + hy * hy > radius_squared) continue;
+                    candidates.push_back({*closest_head, head_point,
+                        {head_point.x + head.velocity_x * seconds, head_point.y + head.velocity_y * seconds}});
+                    continue;
                 }
             }
-            if (closest_head) {
-                const auto& head = detections[*closest_head];
-                aim_point = head.center();
-                distance_x = aim_point.x - center.x;
-                distance_y = aim_point.y - center.y;
-                distance_squared = distance_x * distance_x + distance_y * distance_y;
-                if (distance_squared > radius_squared) continue;
-                const float seconds = static_cast<float>(settings.prediction_seconds);
-                candidates.push_back({*closest_head, aim_point,
-                    {aim_point.x + head.velocity_x * seconds, aim_point.y + head.velocity_y * seconds}});
-                continue;
-            }
+            candidates.push_back({index, aim_point,
+                {aim_point.x + detection.velocity_x * seconds, aim_point.y + detection.velocity_y * seconds}});
         }
-        const float seconds = static_cast<float>(settings.prediction_seconds);
-        candidates.push_back({index, aim_point,
-            {aim_point.x + detection.velocity_x * seconds, aim_point.y + detection.velocity_y * seconds}});
-    }
+    };
+    collect(false);
+    if (candidates.empty()) collect(true);
     if (candidates.empty()) return std::nullopt;
 
     const auto distance_to_center = [center](const TargetSelection& candidate) {
@@ -663,6 +677,38 @@ std::optional<TargetSelection> select_target(const std::vector<Detection>& detec
     });
 }
 
+double estimate_counts_per_pixel(double sent_counts, double observed_shift_pixels, double previous) noexcept {
+    if (!std::isfinite(sent_counts) || !std::isfinite(observed_shift_pixels) || sent_counts <= 0.0) return previous;
+    const double shift = std::abs(observed_shift_pixels);
+    if (!std::isfinite(shift) || shift < 1.0e-3) return previous;
+    double estimate = sent_counts / shift;
+    if (!std::isfinite(estimate) || estimate < 0.002 || estimate > 50.0) return previous;
+    if (previous > 0.0 && std::isfinite(previous)) {
+        estimate = (previous + estimate) * 0.5;
+    }
+    return std::clamp(estimate, 0.002, 50.0);
+}
+
+std::string sanitize_process_name(const std::string& value) {
+    std::string text = trim(value);
+    const auto slash = text.find_last_of("/\\");
+    if (slash != std::string::npos) text = text.substr(slash + 1);
+    std::string result;
+    result.reserve(text.size());
+    for (const char raw : text) {
+        const auto ch = static_cast<unsigned char>(raw);
+        if (ch < 32 || ch == '"' || ch == '\'') continue;
+        if (ch == ' ' || ch == '\t') {
+            if (!result.empty() && result.back() != ' ') result.push_back(' ');
+            continue;
+        }
+        result.push_back(static_cast<char>(std::tolower(ch)));
+    }
+    while (!result.empty() && result.back() == ' ') result.pop_back();
+    if (result.size() > 64) result.resize(64);
+    return result;
+}
+
 PointF cursor_delta(const std::optional<TargetSelection>& target,
                     int frame_width,
                     int frame_height,
@@ -675,19 +721,31 @@ PointF cursor_delta(const std::optional<TargetSelection>& target,
         return {};
     }
     const auto settings = normalize_settings(unvalidated_settings);
-    // Angular error of the target inside the captured field of view, converted
-    // to mouse counts with the user's DPI and in-game sensitivity.
-    const float deg_per_pixel = static_cast<float>(settings.fov_degrees) / static_cast<float>(frame_width);
-    const float counts_per_degree = static_cast<float>(settings.mouse_dpi) *
-                                    static_cast<float>(settings.game_sensitivity) / 360.0F;
-    const float response = static_cast<float>(settings.sensitivity) * 0.8F;
-    const float error_x = (target->predicted_point.x - static_cast<float>(frame_width) * 0.5F) * deg_per_pixel;
-    const float error_y = (target->predicted_point.y - static_cast<float>(frame_height) * 0.5F) * deg_per_pixel;
-    const float desired_x = error_x * response * counts_per_degree;
-    const float desired_y = error_y * response * counts_per_degree;
-    const float carry = std::clamp(static_cast<float>(settings.smoothing), 0.05F, 0.95F);
-    state.delta_x = state.delta_x * carry + desired_x * (1.0F - carry);
-    state.delta_y = state.delta_y * carry + desired_y * (1.0F - carry);
+    const float error_x = target->predicted_point.x - static_cast<float>(frame_width) * 0.5F;
+    const float error_y = target->predicted_point.y - static_cast<float>(frame_height) * 0.5F;
+    // Fraction of the remaining error converted per frame. Clamped so the
+    // closed loop stays stable at any capture rate.
+    const float strength = std::clamp(static_cast<float>(settings.sensitivity) * 2.0F, 0.02F, 1.0F);
+    float desired_x = 0.0F;
+    float desired_y = 0.0F;
+    if (settings.calibration_enabled && settings.counts_per_pixel > 0.0) {
+        const float counts_per_pixel = static_cast<float>(settings.counts_per_pixel);
+        desired_x = error_x * counts_per_pixel * strength;
+        desired_y = error_y * counts_per_pixel * strength;
+    } else {
+        // Angular error inside the captured field of view, converted to mouse
+        // counts with the user's DPI and in-game sensitivity.
+        const float counts_per_degree = static_cast<float>(settings.mouse_dpi) *
+                                        static_cast<float>(settings.game_sensitivity) / 360.0F;
+        desired_x = error_x * (static_cast<float>(settings.fov_degrees) / static_cast<float>(frame_width)) *
+                    counts_per_degree * strength;
+        desired_y = error_y * (static_cast<float>(settings.fov_degrees) / static_cast<float>(frame_height)) *
+                    counts_per_degree * strength;
+    }
+    // Smoothing weights the fresh correction: 0.85 follows closely, low values glide.
+    const float alpha = std::clamp(static_cast<float>(settings.smoothing), 0.05F, 0.95F);
+    state.delta_x = state.delta_x * (1.0F - alpha) + desired_x * alpha;
+    state.delta_y = state.delta_y * (1.0F - alpha) + desired_y * alpha;
     if (!std::isfinite(state.delta_x) || !std::isfinite(state.delta_y)) {
         state = {};
         return {};
@@ -725,6 +783,11 @@ DetectionSettings load_detection_settings(const std::filesystem::path& path, boo
     settings.fov_degrees = parse_number(get_value(values, "fov_degrees", get_value(values, "mouse_fov_width")), settings.fov_degrees);
     settings.mouse_dpi = parse_number(get_value(values, "mouse_dpi"), settings.mouse_dpi);
     settings.game_sensitivity = parse_number(get_value(values, "game_sensitivity", get_value(values, "mouse_sensitivity")), settings.game_sensitivity);
+    settings.calibration_enabled = parse_bool(get_value(values, "calibration_enabled"), settings.calibration_enabled);
+    settings.counts_per_pixel = parse_number(get_value(values, "counts_per_pixel"), settings.counts_per_pixel);
+    settings.auto_switch_profiles = parse_bool(get_value(values, "auto_switch_profiles"), settings.auto_switch_profiles);
+    settings.mouse_backend = parse_number(get_value(values, "mouse_backend"), settings.mouse_backend);
+    settings.game_process = get_value(values, "game_process", settings.game_process);
     settings.lock_target = parse_bool(get_value(values, "lock_target", get_value(values, "mouse_lock_target")), settings.lock_target);
     settings.include_training_targets = parse_bool(get_value(values, "include_training_targets", get_value(values, "hideout_targets")), settings.include_training_targets);
     settings.prefer_head_point = parse_bool(get_value(values, "prefer_head_point"), settings.prefer_head_point);

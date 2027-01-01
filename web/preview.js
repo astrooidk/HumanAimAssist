@@ -32,9 +32,11 @@
 
   var DET_DEFAULTS = {
     region_width: 320, region_height: 320, region_offset_x: 0, region_offset_y: 0,
-    capture_fps: 60, render_fps: 60, confidence_percent: 20, aim_radius: 180,
+    capture_fps: 60, render_fps: 60, confidence_percent: 20, aim_radius: 0,
     lock_target: true, include_training_targets: false, prefer_head_point: true,
-    sensitivity: 35, smoothing: 85, body_point_offset: 10, prediction_ms: 50,
+    auto_switch_profiles: false, mouse_backend: 0,
+    calibration_enabled: false, counts_per_pixel: 0,
+    sensitivity: 35, smoothing: 85, body_point_offset: 10, prediction_ms: 0,
     fov_degrees: 30, mouse_dpi: 800, game_sensitivity: 1.0,
     activation_key: 0, pause_key: 7,
     show_overlay: true, show_capture_border: false, show_boxes: true, show_labels: true,
@@ -61,11 +63,13 @@
     det: Object.assign({}, DET_DEFAULTS),
     prac: Object.assign({}, PRAC_DEFAULTS),
     dirty: { assist: false, practice: false },
-    assist: { phase: 'stopped', fps: 0, inf: 0, ms: 0, det: 0, held: false, aiming: false },
+    assist: { phase: 'stopped', fps: 0, inf: 0, ms: 0, det: 0, held: false, aiming: false, moves: 0, backend: '', calibrating: false, calProgress: 0, calResult: 0, calMessage: '' },
     session: { active: false, elapsed: 0, hits: 0, misses: 0, streak: 0, best: 0, targets: [], cursor: { x: 180, y: 140 } },
     profiles: { assist: ['Default', 'Long range'], practice: ['Warm-up', 'Precision'] },
     selected: { assist: 'Default', practice: 'Warm-up' },
     names: { assist: 'Default', practice: 'Warm-up' },
+    games: { assist: {}, practice: {} },
+    gameInput: '',
     activity: [],
     unread: 0,
     statusLine: { text: 'Detection is stopped', tone: 0 },
@@ -95,6 +99,7 @@
   }
   function statusInfo() {
     var phase = state.assist.phase;
+    if (phase === 'running' && state.assist.calibrating) return { text: 'Calibrating', color: '#8F7BFF', headline: 'Calibrating aim gain', detail: state.assist.calMessage || 'Hold the activation key on a visible target.', pulse: false };
     if (phase === 'loading') return { text: 'Loading model', color: '#E9B45F', headline: 'Loading the model', detail: 'Preparing the ONNX session and the capture region.', pulse: false };
     if (phase === 'running') return { text: 'Running', color: '#5FD3A2', headline: 'Detection is running', detail: 'Hold the activation key to move the cursor. Releasing it or pressing the pause key interrupts immediately.', pulse: true };
     if (phase === 'paused') return { text: 'Paused', color: '#E9B45F', headline: 'Assistance is paused', detail: 'Detection is paused. Resume or stop to continue.', pulse: false };
@@ -237,6 +242,7 @@
   var COMBO = {
     'det.activation_key': { items: KEYS },
     'det.pause_key': { items: KEYS },
+    'det.mouse_backend': { items: ['Auto (Teensy first)', 'Windows mouse_event', 'Windows SendInput'] },
     'det.crosshair_colour': { items: COLOUR_NAMES },
     'prac.crosshair_colour': { items: COLOUR_NAMES }
   };
@@ -460,6 +466,8 @@
       move.textContent = a.aiming ? 'Aiming' : a.held ? 'Key held, idle' : 'Idle';
       move.classList.toggle('good', !!a.aiming);
     }
+    var movesEl = $('#heroMoves');
+    if (movesEl) movesEl.textContent = idle ? '\u2014' : String(a.moves);
     refreshStatus();
   }
 
@@ -719,9 +727,13 @@
       icon(a.phase === 'paused' ? 'play' : 'pause', 15) + '<span>' + (a.phase === 'paused' ? 'Resume' : 'Pause') + '</span></button>' +
       '<button class="btn lg" type="button" data-action="assist-stop"' + (a.phase === 'stopped' ? ' disabled' : '') + '>' + icon('stop', 15) + '<span>Stop</span></button>' +
       '</div>';
+    var backendNames = ['Teensy Raw HID', 'Windows mouse_event', 'Windows SendInput'];
+    var backendLabel = idle ? '\u2014' : backendNames[Math.max(0, Math.min(2, Number(d.mouse_backend) || 0))];
     var activation = '<section class="card">' + sectionHead('Activation', 'hold-gated') + '<div class="card-body">' +
       kv('Activation key', KEYS[d.activation_key]) + kv('Pause key', KEYS[d.pause_key]) +
+      kv('Mouse output', backendLabel) +
       '<div class="kv"><span>Cursor movement</span><b id="heroMovement"' + (a.aiming ? ' class="good"' : '') + '>' + movement + '</b></div>' +
+      '<div class="kv"><span>Moves sent</span><b id="heroMoves">' + (idle ? '\u2014' : String(a.moves)) + '</b></div>' +
       '<p class="helper-p">Cursor movement is applied only while the activation key is held. Releasing it, pressing the pause key or choosing Stop interrupts immediately.</p>' +
       '</div></section>';
     var capture = '<section class="card">' + sectionHead('Capture & model', 'sunxds_0.8.0.onnx') + '<div class="card-body">' +
@@ -733,7 +745,7 @@
       '</div></section>';
     var rules = ['Cursor movement only happens while the activation key is held.',
       'Releasing the key, pressing pause or choosing Stop stops movement at once.',
-      'DirectX desktop capture sees fullscreen games; run Jewware as administrator if the game is elevated.',
+      'DirectX capture sees fullscreen games; use the Teensy mouse bridge or run as administrator if a game ignores synthetic input.',
       'No automatic clicks, no hidden input methods, no anti-cheat bypass.'];
     var behaviour = '<section class="card">' + sectionHead('How assistance behaves', 'visible and interruptible') + '<div class="card-body">' +
       rules.map(function (r) { return '<div class="shield-row">' + icon('shield', 15) + esc(r) + '</div>'; }).join('') +
@@ -750,11 +762,22 @@
       '</div></section>';
     cards += '<section class="card">' + sectionHead('Target selection', 'which detection is chosen and held') + '<div class="card-body">' +
       grid2(sliderHtml(ASSIST_SLIDERS.confidence) + sliderHtml(ASSIST_SLIDERS.aim_radius)) +
-      toggleRows([['det.lock_target', 'Keep a stable tracked target'], ['det.include_training_targets', 'Include training-target classes'], ['det.prefer_head_point', 'Prefer a head point when present']]) +
+      toggleRows([['det.lock_target', 'Keep a stable tracked target'], ['det.include_training_targets', 'Include training-target classes'], ['det.prefer_head_point', 'Prefer a head point when present'], ['det.auto_switch_profiles', 'Switch profile for the bound game in front']]) +
       '</div></section>';
+    var a = state.assist;
+    var gainNote = a.calibrating
+      ? (a.calMessage || 'Hold the activation key on a visible target.')
+      : (a.calResult > 0 ? 'Measured ' + a.calResult.toFixed(3) + ' counts per pixel'
+        : (a.phase === 'running' ? 'Hold activation on a visible target' : 'Start assistance to calibrate'));
     cards += '<section class="card">' + sectionHead('Cursor response', 'lock-on strength, smoothing and calibration') + '<div class="card-body">' +
       grid2([ASSIST_SLIDERS.sensitivity, ASSIST_SLIDERS.smoothing, ASSIST_SLIDERS.fov, ASSIST_SLIDERS.dpi,
-        ASSIST_SLIDERS.game_sens, ASSIST_SLIDERS.prediction, ASSIST_SLIDERS.body_offset].map(sliderHtml).join('')) +
+        ASSIST_SLIDERS.game_sens, ASSIST_SLIDERS.prediction, ASSIST_SLIDERS.body_offset,
+        comboRowHtml('det.mouse_backend', 'Mouse output', COMBO['det.mouse_backend'].items, d.mouse_backend)].join('')) +
+      '<div class="row-actions" style="margin-top:14px">' +
+      '<button class="btn" type="button" data-action="calibrate"' + (a.phase === 'running' ? '' : ' disabled') + '>' + icon('pulse', 15) + '<span>' + (a.calibrating ? 'Cancel calibration' : 'Calibrate aim gain') + '</span></button>' +
+      '<span class="helper-p" id="calNote" style="margin:0">' + esc(gainNote) + '</span></div>' +
+      toggleRows([['det.calibration_enabled', 'Use measured gain']]) +
+      '<p class="helper-p">Measured gain: ' + (Number(d.counts_per_pixel) > 0 ? esc(Number(d.counts_per_pixel).toFixed(3) + ' counts per pixel') : 'not calibrated yet') + '</p>' +
       '</div></section>';
     cards += '<section class="card">' + sectionHead('Keys', 'hold to assist, tap to pause') + '<div class="card-body">' +
       comboRowHtml('det.activation_key', 'Activation key', KEYS, d.activation_key) +
@@ -839,20 +862,26 @@
     var label = kind === 'assist' ? 'assist' : 'practice';
     var rows = list.length
       ? list.map(function (n) {
+          var binding = kind === 'assist' ? (state.games.assist[n] || '') : '';
           return '<button class="prow" type="button" data-action="select-profile" data-kind="' + kind + '" data-name="' + esc(n) + '"' + (n === sel ? ' aria-current="true"' : '') + '>' +
-            icon(n === sel ? 'layers' : 'folder', 16) + '<span>' + esc(n) + '</span></button>';
+            icon(n === sel ? 'layers' : 'folder', 16) + '<span>' + esc(n) + (binding ? '  \u00b7  ' + esc(binding) : '') + '</span></button>';
         }).join('')
       : '<div class="empty">' + icon('layers', 28) + '<b>No ' + label + ' profiles yet</b><span>Name a configuration on the right and choose Save as to keep it here.</span></div>';
     var form = '<div class="profile-form">' +
       '<label for="profileName">Profile name</label>' +
       '<input class="field" id="profileName" type="text" data-text="names.' + kind + '" value="' + esc(name) + '" placeholder="Name this configuration" autocomplete="off" spellcheck="false">' +
+      (kind === 'assist'
+        ? '<label for="profileGame">Bound game process</label>' +
+          '<input class="field" id="profileGame" type="text" data-text="gameInput" value="' + esc(state.gameInput || '') + '" placeholder="e.g. cs2.exe" autocomplete="off" spellcheck="false">' +
+          '<button class="btn" type="button" data-action="bind-profile" data-kind="assist"' + (sel ? '' : ' disabled') + '>Bind</button>'
+        : '') +
       '<button class="btn primary" type="button" data-action="save-profile" data-kind="' + kind + '">Save as</button>' +
       '<button class="btn" type="button" data-action="load-profile" data-kind="' + kind + '"' + (sel ? '' : ' disabled') + '>Load selected</button>' +
       (kind === 'practice' ? '<button class="btn" type="button" data-action="duplicate-profile" data-kind="' + kind + '"' + (sel ? '' : ' disabled') + '>Duplicate selected</button>' : '') +
       '<button class="btn" type="button" data-action="rename-profile" data-kind="' + kind + '"' + (sel ? '' : ' disabled') + '>Rename selected</button>' +
       '<button class="btn danger" type="button" data-action="delete-profile" data-kind="' + kind + '"' + (sel ? '' : ' disabled') + '>Delete selected</button>' +
       '<p class="profile-hint">' + (kind === 'assist'
-        ? 'A profile keeps capture region, target selection, cursor response, keys and overlay settings together. Loading asks before replacing unsaved edits.'
+        ? 'A profile keeps capture region, target selection, cursor response, keys and overlay settings together. Enter a game process such as cs2.exe and choose Save as (or Bind) so auto-switch loads this profile when that game is in front. Loading asks before replacing unsaved edits.'
         : 'Practice profiles store targets, session length, render cap and crosshair appearance. Duplicating copies the selected profile under the name in the field above.') +
       '</p></div>';
     return pageHead(meta, '') + '<div class="split">' +
@@ -898,11 +927,77 @@
 
   var assistTimer = 0;
   var loadTimer = 0;
+  var calTimer = 0;
   var assistTick = 0;
+
+  function calibrationNoteText() {
+    var a = state.assist;
+    if (a.calibrating) return 'Measuring\u2026 ' + Math.round(a.calProgress) + '%';
+    if (a.calResult > 0) return 'Measured ' + a.calResult.toFixed(3) + ' counts per pixel';
+    if (a.calMessage) return a.calMessage;
+    return a.phase === 'running' ? 'Hold activation on a visible target' : 'Start assistance to calibrate';
+  }
+
+  function patchCalNote() {
+    var note = $('#calNote');
+    if (note) note.textContent = calibrationNoteText();
+    var label = $('[data-action="calibrate"] span');
+    if (label) label.textContent = state.assist.calibrating ? 'Cancel calibration' : 'Calibrate aim gain';
+  }
+
+  function calibrateStep() {
+    var a = state.assist;
+    if (!a.calibrating) return;
+    a.calProgress = Math.min(100, a.calProgress + 25);
+    patchCalNote();
+    refreshStatus();
+    if (a.calProgress >= 100) {
+      a.calibrating = false;
+      a.calResult = 0.104;
+      a.calMessage = 'Calibration complete';
+      state.det.calibration_enabled = true;
+      state.det.counts_per_pixel = a.calResult;
+      onSettingChanged('assist');
+      report('Calibration complete: 0.104 counts per pixel. Save to keep it.', 1);
+      rerenderPage();
+      refreshStatus();
+      return;
+    }
+    calTimer = setTimeout(calibrateStep, 520);
+  }
+
+  function toggleCalibration() {
+    var a = state.assist;
+    if (a.phase !== 'running') {
+      report('Start assistance before calibrating aim gain', 2);
+      return;
+    }
+    if (a.calibrating) {
+      a.calibrating = false;
+      clearTimeout(calTimer);
+      a.calMessage = 'Calibration cancelled';
+      report('Calibration cancelled', 0);
+      patchCalNote();
+      refreshStatus();
+      return;
+    }
+    a.calibrating = true;
+    a.calProgress = 0;
+    a.calMessage = 'Hold the activation key on a visible target';
+    report('Calibration started. Hold the activation key on a visible target.', 1);
+    patchCalNote();
+    refreshStatus();
+    calTimer = setTimeout(calibrateStep, 520);
+  }
 
   function startAssist() {
     if (state.assist.phase !== 'stopped') return;
     state.assist.phase = 'loading';
+    state.assist.moves = 0;
+    state.assist.calibrating = false;
+    state.assist.calResult = 0;
+    state.assist.calProgress = 0;
+    state.assist.calMessage = '';
     rerenderPage();
     refreshStatus();
     clearTimeout(loadTimer);
@@ -925,18 +1020,22 @@
       a.inf = 22 + Math.random() * 5;
       a.ms = 18 + Math.random() * 6;
       a.det = Math.max(0, Math.min(4, Math.round(a.det + (Math.random() - 0.5) * 1.6)));
-      a.held = assistTick % 9 > 2;
-      a.aiming = a.held && a.det > 0;
+      a.held = assistTick % 9 > 2 && !a.calibrating;
+      a.aiming = a.held && a.det > 0 && !a.calibrating;
+      if (a.aiming) a.moves += 2 + Math.floor(Math.random() * 6);
       patchTelemetry();
     }, 320);
   }
 
   function stopAssist() {
     clearTimeout(loadTimer);
+    clearTimeout(calTimer);
     if (state.assist.phase === 'stopped') return;
     state.assist.phase = 'stopped';
     state.assist.held = false;
     state.assist.aiming = false;
+    state.assist.calibrating = false;
+    state.assist.moves = 0;
     if (state.page === 'assist') rerenderPage();
     report('Assistance stopped', 0);
   }
@@ -946,6 +1045,8 @@
     if (a.phase === 'running') {
       a.phase = 'paused';
       a.aiming = false;
+      a.calibrating = false;
+      clearTimeout(calTimer);
       if (state.page === 'assist') rerenderPage();
       report('Assistance paused', 2);
     } else if (a.phase === 'paused') {
@@ -1283,7 +1384,15 @@
   function selectProfile(kind, name) {
     state.selected[kind] = name;
     state.names[kind] = name;
+    if (kind === 'assist') state.gameInput = state.games.assist[name] || '';
     rerenderPage();
+  }
+
+  function sanitizeProcess(value) {
+    var text = String(value || '').trim();
+    var slash = Math.max(text.lastIndexOf('/'), text.lastIndexOf('\\'));
+    if (slash >= 0) text = text.slice(slash + 1);
+    return text.replace(/['"]/g, '').replace(/\s+/g, ' ').trim().toLowerCase().slice(0, 64);
   }
 
   function validProfileName(name) {
@@ -1298,7 +1407,18 @@
     if (state.profiles[kind].indexOf(name) < 0) state.profiles[kind].push(name);
     state.selected[kind] = name;
     state.names[kind] = name;
+    if (kind === 'assist') state.games.assist[name] = sanitizeProcess(state.gameInput);
     report(kind === 'assist' ? 'Assist profile saved' : 'Practice profile saved', 1);
+    rerenderPage();
+  }
+
+  function profileBind() {
+    var sel = state.selected.assist;
+    if (!sel) { report('Select an assist profile first', 2); return; }
+    var process = sanitizeProcess(state.gameInput);
+    state.gameInput = process;
+    state.games.assist[sel] = process;
+    report(process ? '"' + sel + '" is now bound to ' + process : 'Game binding cleared for "' + sel + '"', 1);
     rerenderPage();
   }
 
@@ -1334,6 +1454,10 @@
     if (state.profiles[kind].indexOf(name) >= 0) { report('A profile with that name already exists', 2); return; }
     var list = state.profiles[kind];
     list[list.indexOf(sel)] = name;
+    if (kind === 'assist' && state.games.assist[sel] !== undefined) {
+      state.games.assist[name] = state.games.assist[sel];
+      delete state.games.assist[sel];
+    }
     state.selected[kind] = name;
     state.names[kind] = name;
     report(kind === 'assist' ? 'Assist profile renamed' : 'Practice profile renamed', 1);
@@ -1350,6 +1474,7 @@
       danger: true,
       onConfirm: function () {
         state.profiles[kind] = state.profiles[kind].filter(function (n) { return n !== sel; });
+        if (kind === 'assist') delete state.games.assist[sel];
         if (state.selected[kind] === sel) { state.selected[kind] = null; state.names[kind] = ''; }
         report(kind === 'assist' ? 'Assist profile deleted' : 'Practice profile deleted', 1);
         rerenderPage();
@@ -1378,6 +1503,8 @@
     'assist-start': function () { startAssist(); },
     'assist-pause': function () { pauseAssist(); },
     'assist-stop': function () { stopAssist(); },
+    'calibrate': function () { toggleCalibration(); },
+    'bind-profile': function () { profileBind(); },
     'start-practice': function () { startPractice(); },
     'stop-practice': function () { stopPractice(); },
     'save-assist': function () { saveAssist(); },

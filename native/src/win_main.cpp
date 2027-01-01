@@ -13,6 +13,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -206,6 +207,13 @@ struct App {
 
     std::vector<std::string> assist_profiles;
     std::string assist_profile_selected;
+    std::map<std::string, std::string> profile_bindings;
+    std::map<std::string, std::string> profile_games;
+    std::string foreground_process;
+    Clock::time_point last_foreground_poll = Clock::now();
+    std::string last_auto_switch_note;
+    std::string last_calibration_message;
+    bool calibration_seen = false;
 
     std::string diagnostics_report;
 
@@ -281,8 +289,41 @@ void mark_assist_dirty(App& app) {
 
 void refresh_assist_profiles(App& app) {
     app.assist_profiles = aimtrainer::list_detection_profiles(app.assist_profile_directory);
+    app.profile_bindings.clear();
+    app.profile_games.clear();
+    for (const auto& name : app.assist_profiles) {
+        std::string error;
+        const auto loaded = aimtrainer::load_detection_profile(app.assist_profile_directory, name, &error);
+        if (!loaded || loaded->game_process.empty()) continue;
+        app.profile_games[name] = loaded->game_process;
+        app.profile_bindings[loaded->game_process] = name;
+    }
     const auto found = std::find(app.assist_profiles.begin(), app.assist_profiles.end(), app.assist_profile_selected);
     if (found == app.assist_profiles.end()) app.assist_profile_selected.clear();
+}
+
+std::string foreground_process_name() {
+    HWND foreground = GetForegroundWindow();
+    if (foreground == nullptr) return {};
+    DWORD process_id = 0;
+    GetWindowThreadProcessId(foreground, &process_id);
+    if (process_id == 0 || process_id == GetCurrentProcessId()) return {};
+    HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, process_id);
+    if (process == nullptr) return {};
+    wchar_t buffer[1024]{};
+    DWORD size = static_cast<DWORD>(sizeof(buffer) / sizeof(buffer[0]));
+    std::string result;
+    if (QueryFullProcessImageNameW(process, 0, buffer, &size)) {
+        const std::wstring path(buffer, size);
+        const auto slash = path.find_last_of(L"\\/");
+        const std::wstring base = slash == std::wstring::npos ? path : path.substr(slash + 1);
+        result.reserve(base.size());
+        for (const wchar_t ch : base) {
+            if (ch < 128) result.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(ch))));
+        }
+    }
+    CloseHandle(process);
+    return result;
 }
 
 bool save_assist(App& app) {
@@ -498,6 +539,55 @@ void toggle_assist_pause(App& app) {
     report(app, status.paused ? "Assistance paused" : "Assistance resumed", status.paused ? 2 : 1);
 }
 
+void start_calibration_action(App& app) {
+    const auto status = app.runtime.status();
+    if (!status.running) {
+        report(app, "Start assistance before calibrating aim gain", 2);
+        return;
+    }
+    app.calibration_seen = false;
+    app.last_calibration_message.clear();
+    app.runtime.start_calibration();
+    report(app, "Calibration started. Hold the activation key on a visible target.", 1);
+}
+
+void cancel_calibration_action(App& app) {
+    app.runtime.cancel_calibration();
+    report(app, "Calibration cancelled", 0);
+}
+
+void poll_foreground_profile(App& app) {
+    const auto now = Clock::now();
+    if (now - app.last_foreground_poll < std::chrono::milliseconds(500)) return;
+    app.last_foreground_poll = now;
+    const std::string process = foreground_process_name();
+    app.foreground_process = process;
+    if (process.empty() || !app.detection_settings.auto_switch_profiles) return;
+    const auto found = app.profile_bindings.find(process);
+    if (found == app.profile_bindings.end()) return;
+    const std::string& profile = found->second;
+    if (profile == app.assist_profile_selected) return;
+    if (app.assist_dirty) {
+        if (app.last_auto_switch_note != process) {
+            app.last_auto_switch_note = process;
+            report(app, "Profile \"" + profile + "\" matches " + process + "; save or discard edits to switch", 2);
+        }
+        return;
+    }
+    std::string error;
+    const auto loaded = aimtrainer::load_detection_profile(app.assist_profile_directory, profile, &error);
+    if (!loaded) return;
+    const bool keep_auto_switch = app.detection_settings.auto_switch_profiles;
+    app.detection_settings = aimtrainer::normalize_settings(*loaded);
+    app.detection_settings.auto_switch_profiles = keep_auto_switch;
+    app.assist_profile_selected = profile;
+    app.assist_dirty = false;
+    field(app, "assist.profile.name") = profile;
+    field(app, "assist.profile.game") = app.detection_settings.game_process;
+    apply_assist_settings(app);
+    report(app, "Switched to profile \"" + profile + "\" for " + process, 1);
+}
+
 bool choose_color(App& app, std::string& target_hex) {
     static COLORREF custom_colors[16]{};
     const Color current = parse_hex_color(target_hex);
@@ -557,6 +647,7 @@ void copy_to_clipboard(App& app, const std::string& text) {
 void assist_profile_save_as(App& app) {
     const std::string name = field(app, "assist.profile.name");
     std::string error;
+    app.detection_settings.game_process = aimtrainer::sanitize_process_name(field(app, "assist.profile.game"));
     apply_assist_settings(app);
     if (!aimtrainer::save_detection_profile(app.assist_profile_directory, name, app.detection_settings, &error)) {
         report(app, error, 3);
@@ -567,6 +658,34 @@ void assist_profile_save_as(App& app) {
     report(app, "Assist profile saved", 1);
 }
 
+void assist_profile_bind(App& app) {
+    const std::string name = app.assist_profile_selected;
+    if (name.empty()) {
+        report(app, "Select an assist profile first", 2);
+        return;
+    }
+    std::string error;
+    auto loaded = aimtrainer::load_detection_profile(app.assist_profile_directory, name, &error);
+    if (!loaded) {
+        report(app, error, 3);
+        return;
+    }
+    const std::string process = aimtrainer::sanitize_process_name(field(app, "assist.profile.game"));
+    loaded->game_process = process;
+    if (!aimtrainer::save_detection_profile(app.assist_profile_directory, name, *loaded, &error)) {
+        report(app, error, 3);
+        return;
+    }
+    field(app, "assist.profile.game") = process;
+    if (name == app.assist_profile_selected) {
+        app.detection_settings.game_process = process;
+        apply_assist_settings(app);
+    }
+    refresh_assist_profiles(app);
+    report(app, process.empty() ? "Game binding cleared for \"" + name + "\""
+                                : "\"" + name + "\" is now bound to " + process, 1);
+}
+
 void assist_profile_do_load(App& app) {
     const std::string name = app.assist_profile_selected;
     std::string error;
@@ -575,8 +694,11 @@ void assist_profile_do_load(App& app) {
         report(app, error, 3);
         return;
     }
+    const bool keep_auto_switch = app.detection_settings.auto_switch_profiles;
     app.detection_settings = aimtrainer::normalize_settings(*loaded);
+    app.detection_settings.auto_switch_profiles = keep_auto_switch;
     app.assist_dirty = false;
+    field(app, "assist.profile.game") = app.detection_settings.game_process;
     apply_assist_settings(app);
     report(app, "Assist profile loaded", 1);
 }
@@ -657,6 +779,7 @@ Color tone_color(int tone) {
 
 Color status_color(const aimtrainer::RuntimeStatus& status) {
     if (!status.error.empty()) return jew::palette::rose;
+    if (status.calibrating) return jew::palette::periwinkle;
     if (status.running && status.paused) return jew::palette::amber;
     if (status.running && !status.model_ready) return jew::palette::amber;
     if (status.running) return jew::palette::mint;
@@ -665,6 +788,7 @@ Color status_color(const aimtrainer::RuntimeStatus& status) {
 
 std::string status_text(const aimtrainer::RuntimeStatus& status) {
     if (!status.error.empty()) return "Error";
+    if (status.calibrating) return "Calibrating";
     if (status.running && status.paused) return "Paused";
     if (status.running && !status.model_ready) return "Loading model";
     if (status.running) return "Running";
@@ -1123,7 +1247,7 @@ bool profile_row(jew::Ui& ui, const std::string& id, const Rect& rect, const std
 void draw_page_assist(App& app, jew::Ui& ui, const Rect& body) {
     jew::Canvas& canvas = ui.canvas();
     const auto& status = app.status;
-    const float total = 132.0F + lay::card_gap + 42.0F + lay::card_gap + 200.0F + lay::card_gap + 174.0F + 16.0F;
+    const float total = 132.0F + lay::card_gap + 42.0F + lay::card_gap + 236.0F + lay::card_gap + 174.0F + 16.0F;
     jew::ScrollArea scroll(ui, "assist|scroll", body, app.scrolls[static_cast<int>(Page::Assist)], total);
     const Rect content = scroll.content();
     const float pulse = (status.running && !status.paused)
@@ -1148,6 +1272,9 @@ void draw_page_assist(App& app, jew::Ui& ui, const Rect& body) {
         headline_color = jew::mix(jew::palette::rose, jew::palette::text, 0.45F);
     } else if (status.running && !status.model_ready) {
         headline = "Loading the model";
+        detail = status.reason;
+    } else if (status.calibrating) {
+        headline = "Calibrating aim gain";
         detail = status.reason;
     } else if (status.running && status.paused) {
         headline = "Assistance is paused";
@@ -1205,7 +1332,7 @@ void draw_page_assist(App& app, jew::Ui& ui, const Rect& body) {
     }
 
     y += 56.0F;
-    const Pair pair = columns(content, y, 200.0F);
+    const Pair pair = columns(content, y, 236.0F);
     {
         const Rect card = pair.first;
         jew::card(ui, card);
@@ -1215,9 +1342,19 @@ void draw_page_assist(App& app, jew::Ui& ui, const Rect& body) {
         const std::string movement = status.aiming ? "Aiming" : status.activation_held ? "Key held, idle" : "Idle";
         kv_row(canvas, inner_x, card.y + 46.0F, inner_w, "Activation key", key_label(app.detection_settings.activation_key));
         kv_row(canvas, inner_x, card.y + 74.0F, inner_w, "Pause key", key_label(app.detection_settings.pause_key));
-        kv_row(canvas, inner_x, card.y + 102.0F, inner_w, "Cursor movement", movement,
+        kv_row(canvas, inner_x, card.y + 102.0F, inner_w, "Mouse output",
+               status.running && !status.mouse_backend.empty() ? status.mouse_backend : std::string("—"),
+               status.running && status.mouse_backend == "Teensy Raw HID" ? jew::palette::mint : jew::palette::text);
+        kv_row(canvas, inner_x, card.y + 130.0F, inner_w, "Cursor movement", movement,
                status.aiming ? jew::palette::mint : jew::palette::text);
-        canvas.text_wrapped(Rect{inner_x, card.y + 136.0F, inner_w, 52.0F},
+        std::string moves = "—";
+        if (status.running) {
+            moves = std::to_string(status.moves_sent);
+            if (status.input_failures > 0) moves += "  (" + std::to_string(status.input_failures) + " failed)";
+        }
+        kv_row(canvas, inner_x, card.y + 158.0F, inner_w, "Moves sent", moves,
+               status.input_failures > 0 && status.moves_sent == 0 ? jew::palette::rose : jew::palette::text);
+        canvas.text_wrapped(Rect{inner_x, card.y + 188.0F, inner_w, 40.0F},
                             "Cursor movement is applied only while the activation key is held. Releasing it, pressing the pause key or choosing Stop interrupts immediately.",
                             FontRole::text, jew::type::helper, jew::type::regular, jew::palette::dim);
     }
@@ -1247,7 +1384,7 @@ void draw_page_assist(App& app, jew::Ui& ui, const Rect& body) {
         const char* lines[4]{
             "Cursor movement only happens while the activation key is held.",
             "Releasing the key, pressing pause or choosing Stop stops movement at once.",
-            "DirectX desktop capture sees fullscreen games; run Jewware as administrator if the game is elevated.",
+            "DirectX capture sees fullscreen games; use the Teensy mouse bridge or run as administrator if a game ignores synthetic input.",
             "No automatic clicks, no hidden input methods, no anti-cheat bypass."
         };
         float line_y = card.y + 46.0F;
@@ -1264,8 +1401,8 @@ void draw_page_assist_settings(App& app, jew::Ui& ui, const Rect& body) {
     jew::Canvas& canvas = ui.canvas();
     auto& settings = app.detection_settings;
     const float capture_h = lay::section_header + 3.0F * lay::slider + lay::card_pad;
-    const float targeting_h = lay::section_header + lay::slider + 3.0F * lay::toggle + lay::card_pad;
-    const float cursor_h = lay::section_header + 4.0F * lay::slider + lay::card_pad;
+    const float targeting_h = lay::section_header + lay::slider + 4.0F * lay::toggle + lay::card_pad;
+    const float cursor_h = lay::section_header + 5.0F * lay::slider + lay::card_pad;
     const float keys_h = lay::section_header + 2.0F * lay::combo + lay::card_pad;
     const float overlay_h = lay::section_header + 5.0F * lay::toggle + lay::slider + 54.0F + lay::card_pad;
     const float total = capture_h + targeting_h + cursor_h + keys_h + overlay_h + 4.0F * lay::card_gap + 10.0F;
@@ -1341,6 +1478,8 @@ void draw_page_assist_settings(App& app, jew::Ui& ui, const Rect& body) {
         toggle_cell("as|training", "Include training-target classes", settings.include_training_targets, Rect{inner.x, row_y, inner.w, lay::toggle});
         row_y += lay::toggle;
         toggle_cell("as|head", "Prefer a head point when present", settings.prefer_head_point, Rect{inner.x, row_y, inner.w, lay::toggle});
+        row_y += lay::toggle;
+        toggle_cell("as|autoswitch", "Switch profile for the bound game in front", settings.auto_switch_profiles, Rect{inner.x, row_y, inner.w, lay::toggle});
         y = card.bottom() + lay::card_gap;
     }
 
@@ -1389,6 +1528,52 @@ void draw_page_assist_settings(App& app, jew::Ui& ui, const Rect& body) {
         }
         const Pair r3 = columns(inner, inner.y + 3.0F * lay::slider, lay::slider);
         percent_cell(r3.first, "as|bodyoffset", "Aim point from top of body", settings.body_point_offset, 0, 100);
+        static const std::vector<std::string> backend_items{
+            "Auto (Teensy first)", "Windows mouse_event", "Windows SendInput"};
+        jew::dropdown_row(ui, "as|mousebackend", r3.second, "Mouse output", backend_items, settings.mouse_backend,
+                          [&app](int choice) {
+                              app.detection_settings.mouse_backend = std::clamp(choice, 0, 2);
+                              mark_assist_dirty(app);
+                              apply_assist_settings(app);
+                          });
+        const Pair r4 = columns(inner, inner.y + 4.0F * lay::slider, lay::slider);
+        const bool calibrating = app.status.calibrating;
+        const bool running = app.status.running;
+        const Rect cal_button{r4.first.x, r4.first.y, 200.0F, 34.0F};
+        if (jew::action_button(ui, "as|calibrate", cal_button, calibrating ? Icon::close : Icon::pulse,
+                               calibrating ? "Cancel calibration" : "Calibrate aim gain",
+                               ButtonKind::secondary, calibrating || running)) {
+            if (calibrating) cancel_calibration_action(app);
+            else start_calibration_action(app);
+        }
+        std::string cal_text;
+        if (calibrating) {
+            char buffer[64]{};
+            std::snprintf(buffer, sizeof(buffer), "Measuring\u2026 %d%%",
+                          static_cast<int>(std::lround(app.status.calibration_progress * 100.0F)));
+            cal_text = buffer;
+        } else if (!running) {
+            cal_text = "Start assistance to calibrate";
+        } else if (app.status.calibration_result > 0.0) {
+            char buffer[96]{};
+            std::snprintf(buffer, sizeof(buffer), "Measured %.3f counts per pixel", app.status.calibration_result);
+            cal_text = buffer;
+        } else if (!app.status.calibration_message.empty()) {
+            cal_text = app.status.calibration_message;
+        } else {
+            cal_text = "Hold activation on a visible target";
+        }
+        canvas.text(Rect{cal_button.x, cal_button.y + 38.0F, r4.first.w, 18.0F}, cal_text, FontRole::text,
+                    jew::type::meta, jew::type::regular, calibrating ? jew::palette::amber : jew::palette::muted);
+        const std::string gain_helper = settings.counts_per_pixel > 0.0
+            ? jew::format_float(static_cast<float>(settings.counts_per_pixel), 3) + " counts per pixel"
+            : std::string("not calibrated yet");
+        bool use_gain = settings.calibration_enabled;
+        if (jew::toggle_row(ui, "as|usegain", Rect{r4.second.x, r4.second.y, r4.second.w, lay::toggle},
+                            "Use measured gain", gain_helper, use_gain, settings.counts_per_pixel > 0.0)) {
+            settings.calibration_enabled = use_gain;
+            commit();
+        }
         y = card.bottom() + lay::card_gap;
     }
 
@@ -1523,10 +1708,14 @@ void draw_page_assist_profiles(App& app, jew::Ui& ui, const Rect& body) {
         for (std::size_t index = 0; index < app.assist_profiles.size(); ++index) {
             const std::string& name = app.assist_profiles[index];
             const bool selected = name == app.assist_profile_selected;
+            const auto binding = app.profile_games.find(name);
+            const std::string label = binding == app.profile_games.end()
+                ? name : name + "  \u00b7  " + binding->second;
             if (profile_row(ui, "assistprofile|row" + std::to_string(index),
-                            Rect{content.x, row_y, content.w, 40.0F}, name, selected)) {
+                            Rect{content.x, row_y, content.w, 40.0F}, label, selected)) {
                 app.assist_profile_selected = name;
                 field(app, "assist.profile.name") = name;
+                field(app, "assist.profile.game") = binding == app.profile_games.end() ? std::string{} : binding->second;
             }
             row_y += 44.0F;
         }
@@ -1535,32 +1724,44 @@ void draw_page_assist_profiles(App& app, jew::Ui& ui, const Rect& body) {
     jew::section_header(ui, Rect{right.x + 18.0F, right.y + 12.0F, right.w - 36.0F, 24.0F}, "Store or apply",
                         "assist_profiles");
     const Rect inner{right.x + 18.0F, right.y + lay::section_header + 8.0F, right.w - 36.0F, 0.0F};
+    const float form_w = std::min(inner.w, 360.0F);
     canvas.text(Rect{inner.x, inner.y, inner.w, 18.0F}, "Profile name", FontRole::text, jew::type::meta,
                 jew::type::semibold, jew::palette::dim);
     std::string& name = field(app, "assist.profile.name");
-    static_cast<void>(jew::text_field(ui, "assistprofile|name", Rect{inner.x, inner.y + 22.0F, std::min(inner.w, 330.0F), 36.0F},
+    static_cast<void>(jew::text_field(ui, "assistprofile|name", Rect{inner.x, inner.y + 22.0F, form_w, 36.0F},
                                       name, "Name this configuration", false));
-    float button_y = inner.y + 72.0F;
-    const float button_w = std::min(inner.w, 200.0F);
+    const float game_y = inner.y + 68.0F;
+    canvas.text(Rect{inner.x, game_y, inner.w, 18.0F}, "Bound game process", FontRole::text, jew::type::meta,
+                jew::type::semibold, jew::palette::dim);
+    std::string& game = field(app, "assist.profile.game");
+    const Rect game_field{inner.x, game_y + 22.0F, std::max(120.0F, form_w - 100.0F), 36.0F};
+    static_cast<void>(jew::text_field(ui, "assistprofile|game", game_field, game, "e.g. cs2.exe", false));
     const bool has_selection = !app.assist_profile_selected.empty();
-    if (jew::button(ui, "assistprofile|saveas", Rect{inner.x, button_y, button_w, 38.0F}, "Save as", ButtonKind::primary)) {
+    if (jew::button(ui, "assistprofile|bind", Rect{game_field.right() + 8.0F, game_y + 22.0F, 92.0F, 36.0F},
+                    "Bind", ButtonKind::secondary, has_selection)) {
+        assist_profile_bind(app);
+    }
+    const float half = (form_w - 8.0F) * 0.5F;
+    float button_y = game_y + 76.0F;
+    if (jew::button(ui, "assistprofile|saveas", Rect{inner.x, button_y, half, 38.0F}, "Save as", ButtonKind::primary)) {
         assist_profile_save_as(app);
     }
-    button_y += 46.0F;
-    if (jew::button(ui, "assistprofile|load", Rect{inner.x, button_y, button_w, 38.0F}, "Load selected", ButtonKind::secondary, has_selection)) {
+    if (jew::button(ui, "assistprofile|load", Rect{inner.x + half + 8.0F, button_y, half, 38.0F}, "Load selected",
+                    ButtonKind::secondary, has_selection)) {
         assist_profile_load(app);
     }
     button_y += 46.0F;
-    if (jew::button(ui, "assistprofile|rename", Rect{inner.x, button_y, button_w, 38.0F}, "Rename selected", ButtonKind::secondary, has_selection)) {
+    if (jew::button(ui, "assistprofile|rename", Rect{inner.x, button_y, half, 38.0F}, "Rename selected",
+                    ButtonKind::secondary, has_selection)) {
         assist_profile_rename(app);
     }
-    button_y += 46.0F;
-    if (jew::button(ui, "assistprofile|delete", Rect{inner.x, button_y, button_w, 38.0F}, "Delete selected", ButtonKind::danger, has_selection)) {
+    if (jew::button(ui, "assistprofile|delete", Rect{inner.x + half + 8.0F, button_y, half, 38.0F}, "Delete selected",
+                    ButtonKind::danger, has_selection)) {
         assist_profile_delete(app);
     }
-    button_y += 58.0F;
-    canvas.text_wrapped(Rect{inner.x, button_y, inner.w, 72.0F},
-                        "A profile keeps capture region, target selection, cursor response, keys and overlay settings together. Selecting a profile copies its name into the field above; loading asks before replacing unsaved edits.",
+    button_y += 54.0F;
+    canvas.text_wrapped(Rect{inner.x, button_y, inner.w, 96.0F},
+                        "A profile keeps capture region, target selection, cursor response, keys and overlay settings together. Enter a game process such as cs2.exe and choose Save as (or Bind) so auto-switch loads this profile when that game is in front. Loading asks before replacing unsaved edits.",
                         FontRole::text, jew::type::helper, jew::type::regular, jew::palette::dim);
 }
 
@@ -1729,6 +1930,28 @@ void tick(App& app) {
         }
         redraw = true;
     }
+
+    if (app.status.calibration_finished && !app.calibration_seen) {
+        app.calibration_seen = true;
+        if (app.status.calibration_result > 0.0) {
+            app.detection_settings.calibration_enabled = true;
+            app.detection_settings.counts_per_pixel = app.status.calibration_result;
+            mark_assist_dirty(app);
+            apply_assist_settings(app);
+            char text[128]{};
+            std::snprintf(text, sizeof(text), "Calibration complete: %.3f counts per pixel. Save to keep it.",
+                          app.status.calibration_result);
+            report(app, text, 1);
+        }
+    }
+    if (!app.status.calibrating && !app.status.calibration_finished &&
+        !app.status.calibration_message.empty() &&
+        app.status.calibration_message != app.last_calibration_message) {
+        app.last_calibration_message = app.status.calibration_message;
+        report(app, app.status.calibration_message, 2);
+    }
+
+    poll_foreground_profile(app);
 
     const double overlay_interval = 1.0 / static_cast<double>(std::max(1, app.detection_settings.render_fps));
     if (std::chrono::duration<double>(now - app.last_overlay_refresh).count() >= overlay_interval) {
@@ -1946,32 +2169,121 @@ LRESULT CALLBACK MainProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam)
     return DefWindowProcW(hwnd, message, wparam, lparam);
 }
 
-bool smoke_test_windows_ready(App& app) {
+std::uint64_t hash_pixels(const std::vector<std::uint32_t>& pixels) {
+    std::uint64_t hash = 1469598103934665603ULL;
+    for (const auto value : pixels) {
+        hash ^= value;
+        hash *= 1099511628211ULL;
+    }
+    return hash;
+}
+
+bool write_bmp(const std::filesystem::path& path, int width, int height, const std::vector<std::uint32_t>& pixels) {
+    std::ofstream file(path, std::ios::binary | std::ios::trunc);
+    if (!file) return false;
+    const auto pixel_bytes = static_cast<std::uint32_t>(pixels.size() * 4U);
+    const std::uint32_t file_size = 54U + pixel_bytes;
+    const std::uint32_t pixel_offset = 54U;
+    const std::uint32_t info_size = 40U;
+    const std::int32_t bitmap_width = width;
+    const std::int32_t bitmap_height = -height;
+    const std::uint16_t planes = 1;
+    const std::uint16_t bit_count = 32;
+    std::uint8_t header[54]{};
+    header[0] = 'B';
+    header[1] = 'M';
+    std::memcpy(header + 2, &file_size, 4);
+    std::memcpy(header + 10, &pixel_offset, 4);
+    std::memcpy(header + 14, &info_size, 4);
+    std::memcpy(header + 18, &bitmap_width, 4);
+    std::memcpy(header + 22, &bitmap_height, 4);
+    std::memcpy(header + 26, &planes, 2);
+    std::memcpy(header + 28, &bit_count, 2);
+    file.write(reinterpret_cast<const char*>(header), sizeof(header));
+    file.write(reinterpret_cast<const char*>(pixels.data()), static_cast<std::streamsize>(pixel_bytes));
+    return static_cast<bool>(file);
+}
+
+bool smoke_test_windows_ready(App& app, const std::filesystem::path& render_directory) {
     if (app.window == nullptr || !IsWindow(app.window)) return false;
     if (app.overlay_window == nullptr || !IsWindow(app.overlay_window)) return false;
     HDC screen = GetDC(nullptr);
     if (screen == nullptr) return false;
     HDC memory = CreateCompatibleDC(screen);
-    HBITMAP bitmap = CreateCompatibleBitmap(screen, 1360, 900);
+    if (memory == nullptr) {
+        ReleaseDC(nullptr, screen);
+        return false;
+    }
+    constexpr int width = 1360;
+    constexpr int height = 900;
+    HBITMAP bitmap = CreateCompatibleBitmap(screen, width, height);
+    if (bitmap == nullptr) {
+        DeleteDC(memory);
+        ReleaseDC(nullptr, screen);
+        return false;
+    }
     HGDIOBJ previous = SelectObject(memory, bitmap);
-    app.client_width = 1360;
-    app.client_height = 900;
+    app.client_width = width;
+    app.client_height = height;
     app.dt = 1.0F / 60.0F;
-    bool ok = false;
-    for (int index = 0; index < kPageCount; ++index) {
+    bool ok = true;
+    std::vector<std::uint64_t> hashes;
+    std::vector<std::vector<std::uint32_t>> frames;
+    for (int index = 0; index < kPageCount && ok; ++index) {
         app.page = static_cast<Page>(index);
         app.page_changed_at = jew::ui_now_seconds() - 1.0;
         app.scrolls[static_cast<std::size_t>(index)].offset = 0.0F;
         render_frame(app, memory);
-        ok = app.canvas.device_width() == 1360 && app.canvas.device_height() == 900;
+        ok = app.canvas.device_width() == width && app.canvas.device_height() == height;
         if (!ok) break;
+        SelectObject(memory, previous);
+        BITMAPINFO info{};
+        info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+        info.bmiHeader.biWidth = width;
+        info.bmiHeader.biHeight = -height;
+        info.bmiHeader.biPlanes = 1;
+        info.bmiHeader.biBitCount = 32;
+        info.bmiHeader.biCompression = BI_RGB;
+        std::vector<std::uint32_t> pixels(static_cast<std::size_t>(width) * static_cast<std::size_t>(height));
+        const int lines = GetDIBits(memory, bitmap, 0, height, pixels.data(), &info, DIB_RGB_COLORS);
+        SelectObject(memory, bitmap);
+        if (lines != height) {
+            ok = false;
+            break;
+        }
+        const std::uint32_t blank = pixels.front();
+        std::size_t different = 0;
+        for (const auto value : pixels) {
+            if (value != blank) ++different;
+        }
+        if (different < pixels.size() / 20U) {
+            ok = false;
+            break;
+        }
+        hashes.push_back(hash_pixels(pixels));
+        frames.push_back(std::move(pixels));
     }
     app.page = Page::Assist;
     SelectObject(memory, previous);
     DeleteObject(bitmap);
     DeleteDC(memory);
     ReleaseDC(nullptr, screen);
-    return ok;
+    if (!ok) return false;
+    std::sort(hashes.begin(), hashes.end());
+    if (std::adjacent_find(hashes.begin(), hashes.end()) != hashes.end()) return false;
+    if (!render_directory.empty()) {
+        std::error_code fs_error;
+        std::filesystem::create_directories(render_directory, fs_error);
+        if (fs_error) return false;
+        static const char* names[kPageCount]{"assist.bmp", "assist-settings.bmp", "assist-profiles.bmp", "diagnostics.bmp"};
+        for (int index = 0; index < kPageCount && index < static_cast<int>(frames.size()); ++index) {
+            if (!write_bmp(render_directory / names[index], width, height,
+                           frames[static_cast<std::size_t>(index)])) {
+                return false;
+            }
+        }
+    }
+    return true;
 }
 
 }  // namespace
@@ -1979,6 +2291,7 @@ bool smoke_test_windows_ready(App& app) {
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command_line, int show_command) {
     const std::wstring_view arguments(command_line == nullptr ? L"" : command_line);
     const bool smoke_test = arguments.find(L"--smoke-test") != std::wstring_view::npos;
+    const bool render_pages = arguments.find(L"--render-pages") != std::wstring_view::npos;
     const auto startup_error = [smoke_test](const wchar_t* message) {
         if (!smoke_test) MessageBoxW(nullptr, message, L"Jewware", MB_ICONERROR | MB_OK);
         OutputDebugStringW(message);
@@ -2043,9 +2356,13 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command_line, int show_
         if (window == nullptr) {
             return startup_error(L"Jewware could not create its main window.");
         }
-        if (smoke_test && !smoke_test_windows_ready(app)) {
-            DestroyWindow(window);
-            return startup_error(L"The Jewware window or its drawing layer was not ready.");
+        if (smoke_test) {
+            const std::filesystem::path render_directory = render_pages
+                ? app.base_directory / L"ui-screens" : std::filesystem::path{};
+            if (!smoke_test_windows_ready(app, render_directory)) {
+                DestroyWindow(window);
+                return startup_error(L"The Jewware window or its drawing layer was not ready.");
+            }
         }
         ShowWindow(window, smoke_test ? SW_HIDE : show_command);
         UpdateWindow(window);

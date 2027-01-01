@@ -102,6 +102,57 @@ int main() {
         check(head_selection.has_value() && near(head_selection->aim_point.x, 400.0F) &&
               near(head_selection->aim_point.y, 181.0F), "head detections are preferred as the aim point");
 
+        DetectionSettings tuned;
+        tuned.sensitivity = 0.5;
+        tuned.smoothing = 0.05;
+        tuned.body_point_offset = 0.0;
+        tuned.calibration_enabled = true;
+        tuned.counts_per_pixel = 0.5;
+        AimState tuned_state;
+        const auto tuned_move = cursor_delta(selection, 640, 480, tuned, true, false, tuned_state);
+        check(near(tuned_move.x, 2.0F, 2.0e-3F) && near(tuned_move.y, -1.5F, 2.0e-3F),
+              "calibrated gain converts pixel error to mouse counts");
+        DetectionSettings uncalibrated = tuned;
+        uncalibrated.calibration_enabled = false;
+        AimState uncalibrated_state;
+        const auto model_move = cursor_delta(selection, 640, 480, uncalibrated, true, false, uncalibrated_state);
+        check(!near(model_move.x, tuned_move.x, 0.01F), "calibration changes the movement scale");
+        check(near(static_cast<float>(estimate_counts_per_pixel(30.0, 60.0, 0.0)), 0.5F, 1.0e-4F),
+              "counts per pixel is sent counts divided by observed shift");
+        check(near(static_cast<float>(estimate_counts_per_pixel(30.0, -60.0, 0.0)), 0.5F, 1.0e-4F),
+              "counts per pixel uses the shift magnitude");
+        check(near(static_cast<float>(estimate_counts_per_pixel(30.0, 0.0, 0.25)), 0.25F, 1.0e-4F),
+              "zero observed shift keeps the previous gain");
+        check(near(static_cast<float>(estimate_counts_per_pixel(40.0, 40.0, 0.5)), 0.75F, 1.0e-4F),
+              "calibration estimates blend with the previous value");
+
+        DetectionSettings wide;
+        wide.aim_radius = 0;
+        Detection ball;
+        ball.left = 600.0F;
+        ball.top = 100.0F;
+        ball.right = 630.0F;
+        ball.bottom = 130.0F;
+        ball.confidence = 0.7F;
+        ball.class_id = 6;
+        const auto ball_selection = select_target({ball}, 640, 480, wide);
+        check(ball_selection.has_value() && near(ball_selection->aim_point.x, 615.0F) &&
+              near(ball_selection->aim_point.y, 115.0F),
+              "a detected box of any class is selected when no player or head is present");
+        DetectionSettings narrow;
+        narrow.aim_radius = 40;
+        Detection far_target = detection;
+        far_target.left = 60.0F;
+        far_target.right = 100.0F;
+        far_target.top = 20.0F;
+        far_target.bottom = 60.0F;
+        check(!select_target({far_target}, 640, 480, narrow).has_value(),
+              "aim radius still limits selection when set");
+        check(select_target({far_target}, 640, 480, wide).has_value(),
+              "aim radius zero accepts detections across the capture region");
+        check(sanitize_process_name("C:\\Games\\CS2.EXE") == "cs2.exe",
+              "process names are reduced to a lowercase exe name");
+
         const auto temp = std::filesystem::temp_directory_path() / "aimtrainer-runtime-tests";
         std::error_code file_error;
         std::filesystem::remove_all(temp, file_error);
@@ -110,6 +161,11 @@ int main() {
         settings.region_width = 640;
         settings.region_height = 480;
         settings.crosshair_color = "#b58aff";
+        settings.auto_switch_profiles = true;
+        settings.mouse_backend = 2;
+        settings.calibration_enabled = true;
+        settings.counts_per_pixel = 0.125;
+        settings.game_process = "CS2.EXE";
         std::string error;
         const auto settings_path = temp / "assist.ini";
         check(save_detection_settings_atomic(settings_path, settings, &error), "assist settings save atomically");
@@ -117,6 +173,9 @@ int main() {
         const auto roundtrip = load_detection_settings(settings_path, &loaded);
         check(loaded && roundtrip.region_width == 640 && roundtrip.crosshair_color == "#b58aff",
               "assist settings round-trip");
+        check(roundtrip.auto_switch_profiles && roundtrip.mouse_backend == 2 && roundtrip.calibration_enabled &&
+              near(static_cast<float>(roundtrip.counts_per_pixel), 0.125F, 1.0e-3F) &&
+              roundtrip.game_process == "cs2.exe", "new assist settings round-trip");
         check(save_detection_profile(temp / "profiles", "Desktop", settings, &error), "assist profile saves");
         const auto profile = load_detection_profile(temp / "profiles", "Desktop", &error);
         check(profile && profile->sensitivity == settings.sensitivity, "assist profile loads");

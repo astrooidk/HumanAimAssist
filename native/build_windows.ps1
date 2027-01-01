@@ -72,7 +72,7 @@ Copy-Item "native/assets/ONNXRUNTIME-LICENSE.txt" (Join-Path $stage "assets/ONNX
 Copy-Item "README.txt" (Join-Path $stage "README.txt") -Force
 
 $smokeExe = Join-Path $stage "AimTrainer.exe"
-$process = Start-Process -FilePath $smokeExe -ArgumentList "--smoke-test" `
+$process = Start-Process -FilePath $smokeExe -ArgumentList "--smoke-test","--render-pages" `
     -WorkingDirectory $stage -PassThru
 if (-not $process.WaitForExit(180000)) {
     Stop-Process -Id $process.Id -Force
@@ -80,6 +80,12 @@ if (-not $process.WaitForExit(180000)) {
 }
 if ($process.ExitCode -ne 0) {
     throw "The packaged UI or ONNX inference smoke test failed with exit code $($process.ExitCode)."
+}
+$screens = Join-Path $stage "ui-screens"
+$screensOut = Join-Path $repoRoot "dist/ui-screens"
+if (Test-Path $screens) {
+    if (Test-Path $screensOut) { Remove-Item $screensOut -Recurse -Force }
+    Move-Item $screens $screensOut
 }
 
 $hash = (Get-FileHash $smokeExe -Algorithm SHA256).Hash.ToLowerInvariant()

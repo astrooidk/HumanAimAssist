@@ -20,20 +20,25 @@ struct DetectionSettings {
     int region_offset_y{0};
     int capture_fps{60};
     int render_fps{60};
-    int aim_radius{180};
+    int aim_radius{0};
     int activation_key{0x02};
     int pause_key{0x72};
     int exit_key{0x71};
     double sensitivity{0.35};
     double smoothing{0.85};
-    double prediction_seconds{0.05};
+    double prediction_seconds{0.0};
     double body_point_offset{0.10};
     double fov_degrees{30.0};
     int mouse_dpi{800};
     double game_sensitivity{1.0};
+    bool calibration_enabled{false};
+    double counts_per_pixel{0.0};
     bool lock_target{true};
     bool include_training_targets{false};
     bool prefer_head_point{true};
+    bool auto_switch_profiles{false};
+    int mouse_backend{0};
+    std::string game_process;
     bool show_overlay{true};
     bool show_capture_border{false};
     bool show_boxes{true};
@@ -115,6 +120,14 @@ struct RuntimeStatus {
     std::string error;
     int overlay_x{};
     int overlay_y{};
+    std::uint64_t moves_sent{};
+    std::uint64_t input_failures{};
+    std::string mouse_backend;
+    bool calibrating{};
+    float calibration_progress{};
+    double calibration_result{};
+    bool calibration_finished{};
+    std::string calibration_message;
     std::vector<Detection> detections;
     std::optional<TargetSelection> selected_target;
 };
@@ -168,6 +181,13 @@ private:
     bool paused,
     AimState& state) noexcept;
 
+[[nodiscard]] double estimate_counts_per_pixel(
+    double sent_counts,
+    double observed_shift_pixels,
+    double previous = 0.0) noexcept;
+
+[[nodiscard]] std::string sanitize_process_name(const std::string& value);
+
 [[nodiscard]] DetectionSettings load_detection_settings(
     const std::filesystem::path& path,
     bool* loaded = nullptr);
@@ -218,6 +238,8 @@ public:
     void stop() noexcept;
     void update_settings(DetectionSettings settings);
     void set_paused(bool paused) noexcept;
+    void start_calibration() noexcept;
+    void cancel_calibration() noexcept;
     [[nodiscard]] RuntimeStatus status() const;
 
 private:
