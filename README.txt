@@ -7,11 +7,17 @@ ordinary Windows screen capture.
 
 Detection starts only when you choose Start assistance. The transparent overlay
 makes detections and the selected target visible. Cursor movement is enabled
-only while you hold the configured activation key; releasing it stops movement
-immediately. Use Stop or the configured pause key to interrupt assistance
-manually. The application does not click or shoot automatically, use
-hardware-specific input, or bypass anti-cheat systems. Use it only where screen
-capture and cursor assistance are authorized.
+only while you hold the configured activation key (right mouse button by
+default); releasing it stops movement immediately, and the cursor locks onto the
+detected head point instead of the body centre. Use Stop or the configured pause
+key to interrupt assistance manually. The application does not click or shoot
+automatically, use hardware-specific input, or bypass anti-cheat systems. Use it
+only where screen capture and cursor assistance are authorized.
+
+Screen capture prefers DirectX desktop duplication, so fullscreen games are
+visible, and falls back to GDI capture when duplication is unavailable. If the
+game runs as administrator, start Jewware as administrator as well so its mouse
+input reaches the game.
 
 Interface
 ---------
@@ -49,11 +55,13 @@ Build and test (Windows)
 
 Features
 --------
-- CPU ONNX inference, Windows desktop capture, target selection and tracking.
+- CPU ONNX inference, DirectX desktop capture with GDI fallback, target
+  selection and tracking.
 - Click-through visible overlay for detection boxes, labels, confidence,
   capture border, selected-target and prediction lines, radius ring and crosshair.
-- Hold-gated relative cursor assistance with sensitivity, smoothing, prediction,
-  activation-key configuration, pause and Stop controls.
+- Hold-gated relative cursor assistance that locks onto the detected head,
+  calibrated with capture field of view, mouse DPI, in-game sensitivity,
+  lock-on strength, smoothing and prediction.
 - Assist settings and named profiles, saved separately from the diagnostics
   settings file.
 - Diagnostics for settings and storage plus model loading and inference.

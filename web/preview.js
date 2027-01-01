@@ -35,6 +35,7 @@
     capture_fps: 60, render_fps: 60, confidence_percent: 20, aim_radius: 180,
     lock_target: true, include_training_targets: false, prefer_head_point: true,
     sensitivity: 35, smoothing: 85, body_point_offset: 10, prediction_ms: 50,
+    fov_degrees: 30, mouse_dpi: 800, game_sensitivity: 1.0,
     activation_key: 0, pause_key: 15,
     show_overlay: true, show_capture_border: false, show_boxes: true, show_labels: true,
     show_confidence: true, show_target_line: true, show_prediction_line: false,
@@ -662,10 +663,13 @@
     render_fps: spec('det.render_fps', 'Overlay limit', 1, 240, { unit: ' fps' }),
     confidence: spec('det.confidence_percent', 'Model confidence', 1, 99, { unit: '%' }),
     aim_radius: spec('det.aim_radius', 'Aim radius (0 = off)', 0, 1200, { unit: ' px', zero: 'Off' }),
-    sensitivity: spec('det.sensitivity', 'Cursor response', 1, 200, { unit: '%' }),
-    smoothing: spec('det.smoothing', 'Smoothing', 5, 100, { unit: '%' }),
-    body_offset: spec('det.body_point_offset', 'Body point offset', 0, 100, { unit: '%' }),
+    sensitivity: spec('det.sensitivity', 'Lock-on strength', 1, 200, { unit: '%' }),
+    smoothing: spec('det.smoothing', 'Smoothing', 5, 95, { unit: '%' }),
+    body_offset: spec('det.body_point_offset', 'Aim point from top of body', 0, 100, { unit: '%' }),
     prediction: spec('det.prediction_ms', 'Prediction', 0, 500, { unit: ' ms' }),
+    fov: spec('det.fov_degrees', 'Capture field of view', 5, 170, { unit: ' deg' }),
+    dpi: spec('det.mouse_dpi', 'Mouse DPI', 100, 3200, { step: 50, unit: ' dpi' }),
+    game_sens: spec('det.game_sensitivity', 'In-game sensitivity', 0.1, 10, { step: 0.05, dec: 2, unit: 'x' }),
     xhair_size: spec('det.crosshair_size', 'Crosshair size', 3, 80, { unit: ' px' }),
     xhair_width: spec('det.crosshair_width', 'Crosshair width', 1, 8, { unit: ' px' }),
     xhair_period: spec('det.crosshair_period', 'Spin period', 0, 20, { step: 0.1, dec: 1, unit: ' s', zero: 'Still' })
@@ -729,6 +733,7 @@
       '</div></section>';
     var rules = ['Cursor movement only happens while the activation key is held.',
       'Releasing the key, pressing pause or choosing Stop stops movement at once.',
+      'DirectX desktop capture sees fullscreen games; run Jewware as administrator if the game is elevated.',
       'No automatic clicks, no hidden input methods, no anti-cheat bypass.'];
     var behaviour = '<section class="card">' + sectionHead('How assistance behaves', 'visible and interruptible') + '<div class="card-body">' +
       rules.map(function (r) { return '<div class="shield-row">' + icon('shield', 15) + esc(r) + '</div>'; }).join('') +
@@ -747,8 +752,9 @@
       grid2(sliderHtml(ASSIST_SLIDERS.confidence) + sliderHtml(ASSIST_SLIDERS.aim_radius)) +
       toggleRows([['det.lock_target', 'Keep a stable tracked target'], ['det.include_training_targets', 'Include training-target classes'], ['det.prefer_head_point', 'Prefer a head point when present']]) +
       '</div></section>';
-    cards += '<section class="card">' + sectionHead('Cursor response', 'how movement is smoothed while the key is held') + '<div class="card-body">' +
-      grid2([ASSIST_SLIDERS.sensitivity, ASSIST_SLIDERS.smoothing, ASSIST_SLIDERS.body_offset, ASSIST_SLIDERS.prediction].map(sliderHtml).join('')) +
+    cards += '<section class="card">' + sectionHead('Cursor response', 'lock-on strength, smoothing and calibration') + '<div class="card-body">' +
+      grid2([ASSIST_SLIDERS.sensitivity, ASSIST_SLIDERS.smoothing, ASSIST_SLIDERS.fov, ASSIST_SLIDERS.dpi,
+        ASSIST_SLIDERS.game_sens, ASSIST_SLIDERS.prediction, ASSIST_SLIDERS.body_offset].map(sliderHtml).join('')) +
       '</div></section>';
     cards += '<section class="card">' + sectionHead('Keys', 'hold to assist, tap to pause') + '<div class="card-body">' +
       comboRowHtml('det.activation_key', 'Activation key', KEYS, d.activation_key) +
