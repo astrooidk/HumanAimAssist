@@ -1,5 +1,6 @@
 #include "ui.hpp"
 
+#include <objidl.h>
 #include <gdiplus.h>
 
 #include <algorithm>
