@@ -298,6 +298,78 @@ int main() {
             check(no_lock.has_value() && no_lock->detection_index == 0, "kept target locks are ignored when locking is off");
         }
 
+        // ---- Windowed gain adaptation survives a badly scaled starting model
+        {
+            check(near(static_cast<float>(adapt_counts_per_pixel_window(0.2, 20.0, 0.0, 100.0, 0.0)), 0.2F, 1.0e-6F),
+                  "windowed gain keeps a gain that matches the observed movement");
+            check(adapt_counts_per_pixel_window(0.2, 20.0, 0.0, 5.0, 0.0) > 0.5,
+                  "windowed gain rises when the target moves far less than the sent counts");
+            check(near(static_cast<float>(adapt_counts_per_pixel_window(0.2, 1.0, 1.0, 5.0, 0.0)), 0.2F, 1.0e-6F),
+                  "windowed gain ignores windows with fewer than three counts sent");
+            check(near(static_cast<float>(adapt_counts_per_pixel_window(0.2, 20.0, 0.0, 0.4, 0.0)), 0.2F, 1.0e-6F),
+                  "windowed gain ignores movement below detection noise");
+            check(near(static_cast<float>(adapt_counts_per_pixel_window(0.2, 20.0, 0.0, -5.0, 0.0)), 0.2F, 1.0e-6F),
+                  "windowed gain ignores samples that moved away from the target");
+            check(adapt_counts_per_pixel_window(0.2, 0.0, -12.0, 0.0, -3.0) > 0.5,
+                  "windowed gain adapts on the vertical axis");
+
+            DetectionSettings auto_loop;
+            auto_loop.sensitivity = 0.35;
+            auto_loop.smoothing = 0.85;
+            auto_loop.body_point_offset = 0.5;
+            auto_loop.aim_radius = 0;
+            auto_loop.lock_target = true;
+            const double true_counts_per_pixel = 4.0;  // a game far off the geometric model
+            double gain = 0.2;
+            double error_x = 60.0;
+            double residual = 0.0;
+            double sent_window = 0.0;
+            double window_start_error = error_x;
+            int window_frames = 0;
+            bool window_open = false;
+            AimState auto_state;
+            int auto_moves = 0;
+            for (int frame = 0; frame < 600; ++frame) {
+                DetectionSettings effective = auto_loop;
+                effective.calibration_enabled = true;
+                effective.counts_per_pixel = gain;
+                Detection box;
+                box.class_id = 0;
+                box.track_id = 7;
+                box.left = static_cast<float>(320.0 + error_x - 15.0);
+                box.right = static_cast<float>(320.0 + error_x + 15.0);
+                box.top = 225.0F;
+                box.bottom = 255.0F;
+                const auto selection = select_target({box}, 640, 480, effective, 7);
+                check(selection.has_value(), "adaptive closed-loop keeps its target");
+                if (window_open) {
+                    ++window_frames;
+                    if (window_frames >= 8 || std::abs(sent_window) >= 12.0) {
+                        gain = adapt_counts_per_pixel_window(gain, sent_window, 0.0,
+                                                             window_start_error - error_x, 0.0);
+                        window_open = false;
+                    }
+                }
+                if (!window_open) {
+                    window_open = true;
+                    window_start_error = error_x;
+                    sent_window = 0.0;
+                    window_frames = 0;
+                }
+                const auto movement = cursor_delta(selection, 640, 480, effective, true, false, auto_state);
+                residual += movement.x;
+                const int move_x = static_cast<int>(std::trunc(residual));
+                if (move_x != 0) {
+                    residual -= move_x;
+                    error_x -= static_cast<double>(move_x) / true_counts_per_pixel;
+                    sent_window += static_cast<double>(move_x);
+                    ++auto_moves;
+                }
+            }
+            check(auto_moves >= 10 && std::abs(error_x) < 3.0 && gain > 2.0 && gain < 8.0,
+                  "adaptive gain converges when the game scale differs from the geometric model");
+        }
+
         // ---- Closed-loop cursor movement from detections converges on the target
         {
             auto make_box = [](float cx, float cy, float half_w, float half_h) {

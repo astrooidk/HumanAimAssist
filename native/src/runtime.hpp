@@ -202,6 +202,18 @@ private:
     double error_before_px,
     double error_after_px) noexcept;
 
+// Refines the counts-per-pixel gain from a window of held movement. `sent_x`/
+// `sent_y` are the mouse counts sent and `progress_x`/`progress_y` the target
+// error change (error before minus error after) in pixels. Works on both axes,
+// needs at least three counts sent and ignores samples that did not move the
+// target toward the cursor. Returns the gain unchanged for unusable samples.
+[[nodiscard]] double adapt_counts_per_pixel_window(
+    double current_counts_per_pixel,
+    double sent_x,
+    double sent_y,
+    double progress_x,
+    double progress_y) noexcept;
+
 [[nodiscard]] std::string sanitize_process_name(const std::string& value);
 
 // Reads the class count from an ONNX model's "names" metadata string, e.g.
@@ -241,6 +253,14 @@ private:
 [[nodiscard]] bool run_model_inference_smoke_test(
     const std::filesystem::path& model_path,
     std::string* error = nullptr) noexcept;
+
+// Windows-only end-to-end self-test: loads real image frames through the ONNX
+// model, checks detections feed target selection and cursor movement, captures
+// the desktop, verifies the mouse output backends and runs the detection worker.
+[[nodiscard]] bool run_windows_self_test(
+    const std::filesystem::path& model_path,
+    const std::filesystem::path& frames_directory,
+    std::string* report = nullptr) noexcept;
 
 class DetectionRuntime {
 public:

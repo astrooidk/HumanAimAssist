@@ -733,6 +733,30 @@ double adapt_counts_per_pixel(double current_counts_per_pixel,
     return std::clamp(blended, 0.002, 50.0);
 }
 
+double adapt_counts_per_pixel_window(double current_counts_per_pixel,
+                                     double sent_x,
+                                     double sent_y,
+                                     double progress_x,
+                                     double progress_y) noexcept {
+    if (!std::isfinite(current_counts_per_pixel) || current_counts_per_pixel <= 0.0) {
+        return current_counts_per_pixel;
+    }
+    if (!std::isfinite(sent_x) || !std::isfinite(sent_y) || !std::isfinite(progress_x) ||
+        !std::isfinite(progress_y)) {
+        return current_counts_per_pixel;
+    }
+    const double sent_squared = sent_x * sent_x + sent_y * sent_y;
+    if (sent_squared < 9.0) return current_counts_per_pixel;
+    if (std::hypot(progress_x, progress_y) < 1.5) return current_counts_per_pixel;
+    const double dot = sent_x * progress_x + sent_y * progress_y;
+    if (dot <= 0.0) return current_counts_per_pixel;
+    const double measured = sent_squared / dot;
+    if (!std::isfinite(measured) || measured <= 0.0) return current_counts_per_pixel;
+    const double bounded = std::clamp(measured, current_counts_per_pixel * 0.25, current_counts_per_pixel * 8.0);
+    const double blended = current_counts_per_pixel * 0.75 + bounded * 0.25;
+    return std::clamp(blended, 0.002, 50.0);
+}
+
 int model_class_count_from_names(const std::string& names) noexcept {
     try {
         int entries = 0;

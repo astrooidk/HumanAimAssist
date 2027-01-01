@@ -128,6 +128,41 @@ if (Test-Path $screens) {
     Move-Item $screens $screensOut
 }
 
+$framesDir = Join-Path $stage "selftest-frames"
+$selfTestReport = Join-Path $stage "self-test-report.txt"
+if (Test-Path $framesDir) { Remove-Item $framesDir -Recurse -Force }
+if (Test-Path $selfTestReport) { Remove-Item $selfTestReport -Force }
+$extractScript = Join-Path $repoRoot "native/tests/extract_frames.py"
+$sampleVideo = Join-Path $repoRoot "grief_ai_app/media/tests/test_det.mp4"
+$framesReady = $false
+if ((Test-Path $extractScript -PathType Leaf) -and (Test-Path $sampleVideo -PathType Leaf)) {
+    & python $extractScript $sampleVideo $framesDir
+    if ($LASTEXITCODE -eq 0 -and (Test-Path $framesDir)) {
+        $framesReady = $true
+    } else {
+        Write-Host "Test frame extraction for the Windows self-test failed."
+    }
+}
+if (-not $framesReady -and $env:CI -eq "true") {
+    throw "Could not extract real test frames for the Windows self-test."
+}
+$selfArgs = @("--self-test")
+if ($framesReady) { $selfArgs += "`"$framesDir`"" }
+$selfProcess = Start-Process -FilePath $smokeExe -ArgumentList $selfArgs -WorkingDirectory $stage -PassThru
+if (-not $selfProcess.WaitForExit(180000)) {
+    Stop-Process -Id $selfProcess.Id -Force
+    throw "The Windows self-test timed out after 180 seconds."
+}
+if (Test-Path $selfTestReport) {
+    Get-Content $selfTestReport | ForEach-Object { Write-Host $_ }
+}
+if ($selfProcess.ExitCode -ne 0) {
+    $reportText = if (Test-Path $selfTestReport) { Get-Content -Raw $selfTestReport } else { "no report written" }
+    throw "The Windows self-test failed with exit code $($selfProcess.ExitCode): $reportText"
+}
+if (Test-Path $framesDir) { Remove-Item $framesDir -Recurse -Force }
+if (Test-Path $selfTestReport) { Remove-Item $selfTestReport -Force }
+
 $hash = (Get-FileHash $smokeExe -Algorithm SHA256).Hash.ToLowerInvariant()
 "$hash  AimTrainer.exe" | Out-File -Encoding ascii (Join-Path $stage "AimTrainer.exe.sha256")
 New-Item -ItemType Directory -Force -Path (Join-Path $repoRoot "dist") | Out-Null

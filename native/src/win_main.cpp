@@ -3416,6 +3416,30 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command_line, int show_
         g_ui.reduced_motion = query_reduced_motion();
     }
 
+    if (arguments.find(L"--self-test") != std::wstring_view::npos) {
+        std::wstring frames_argument;
+        const auto marker = arguments.find(L"--self-test");
+        auto rest = arguments.substr(marker + std::wstring_view(L"--self-test").size());
+        while (!rest.empty() && (rest.front() == L' ' || rest.front() == L'\t')) rest.remove_prefix(1);
+        if (!rest.empty() && rest.front() == L'"') {
+            rest.remove_prefix(1);
+            const auto end = rest.find(L'"');
+            frames_argument = std::wstring(rest.substr(0, end == std::wstring_view::npos ? rest.size() : end));
+        } else {
+            const auto end = rest.find_first_of(L" \t");
+            frames_argument = std::wstring(rest.substr(0, end == std::wstring_view::npos ? rest.size() : end));
+        }
+        const auto frames_directory = frames_argument.empty() ? std::filesystem::path{} : std::filesystem::path(frames_argument);
+        const auto model_path = executable_directory() / L"models" / L"sunxds_0.8.0.onnx";
+        std::string report;
+        const bool passed = aimtrainer::run_windows_self_test(model_path, frames_directory, &report);
+        {
+            std::ofstream file(executable_directory() / L"self-test-report.txt", std::ios::trunc);
+            if (file) file << report;
+        }
+        return passed ? 0 : 1;
+    }
+
     WNDCLASSEXW overlay_class{sizeof(WNDCLASSEXW)};
     overlay_class.lpfnWndProc = OverlayProc;
     overlay_class.hInstance = instance;

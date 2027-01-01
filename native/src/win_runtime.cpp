@@ -11,6 +11,8 @@
 #include <cstring>
 #include <memory>
 #include <mutex>
+#include <map>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -21,6 +23,7 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#include <objbase.h>
 #include <winternl.h>
 #include <d3d11.h>
 #include <dxgi1_2.h>
@@ -28,6 +31,7 @@
 #include <hidsdi.h>
 #include <hidpi.h>
 #include <setupapi.h>
+#include <wincodec.h>
 #include <wrl/client.h>
 
 namespace aimtrainer {
@@ -713,10 +717,14 @@ private:
             auto calibration_started_at = Clock::now();
             auto calibration_wait_until = Clock::now();
             double adaptive_gain = 0.0;
+            double adaptive_seed = -1.0;
             std::int64_t adaptive_track = -1;
-            float adaptive_prev_error_x = 0.0F;
-            int adaptive_prev_move_x = 0;
-            bool adaptive_pending = false;
+            double window_sent_x = 0.0;
+            double window_sent_y = 0.0;
+            float window_error_x = 0.0F;
+            float window_error_y = 0.0F;
+            int window_frames = 0;
+            bool window_active = false;
             bool aiming_was_held = false;
 
             while (!stop_token.stop_requested()) {
@@ -829,6 +837,25 @@ private:
                     }
                 }
                 mouse_output.configure(settings.mouse_backend);
+                {
+                    // Seed the closed-loop gain from the settings; keep the gain this
+                    // session has learned while those settings stay the same.
+                    double seed = 0.0;
+                    if (settings.calibration_enabled && settings.counts_per_pixel > 0.0) {
+                        seed = settings.counts_per_pixel;
+                    } else {
+                        const double deg_per_pixel = settings.fov_degrees /
+                                                     static_cast<double>(std::max(1, frame.width));
+                        seed = deg_per_pixel *
+                               (static_cast<double>(settings.mouse_dpi) * settings.game_sensitivity / 360.0);
+                    }
+                    seed = std::clamp(seed, 0.002, 50.0);
+                    if (adaptive_seed < 0.0 || std::abs(seed - adaptive_seed) > 1.0e-9) {
+                        adaptive_seed = seed;
+                        adaptive_gain = seed;
+                        window_active = false;
+                    }
+                }
                 if (calibration_active) {
                     const auto cal_now = Clock::now();
                     const double elapsed = std::chrono::duration<double>(cal_now - calibration_started_at).count();
@@ -906,34 +933,39 @@ private:
                     residual_y = 0.0;
                     aim_state = {};
                     aiming_was_held = false;
-                    adaptive_pending = false;
+                    adaptive_track = -1;
+                    window_active = false;
                 } else if (!stop_token.stop_requested() && activation_held && !paused && selected_target) {
                     const std::int64_t track_id = selected_target->detection_index < detections.size()
                         ? detections[selected_target->detection_index].track_id : -1;
                     const float error_x_now = selected_target->predicted_point.x -
                                               static_cast<float>(frame.width) * 0.5F;
+                    const float error_y_now = selected_target->predicted_point.y -
+                                              static_cast<float>(frame.height) * 0.5F;
                     if (!aiming_was_held || adaptive_track != track_id) {
-                        // New hold or new target: seed the gain from the settings and forget old motion.
-                        if (settings.calibration_enabled && settings.counts_per_pixel > 0.0) {
-                            adaptive_gain = settings.counts_per_pixel;
-                        } else {
-                            const double deg_per_pixel = settings.fov_degrees /
-                                                         static_cast<double>(std::max(1, frame.width));
-                            adaptive_gain = deg_per_pixel *
-                                (static_cast<double>(settings.mouse_dpi) * settings.game_sensitivity / 360.0);
-                        }
-                        adaptive_gain = std::clamp(adaptive_gain, 0.002, 50.0);
                         adaptive_track = track_id;
-                        adaptive_pending = false;
+                        window_active = false;
                         residual_x = 0.0;
                         residual_y = 0.0;
                         aim_state = {};
-                    } else if (adaptive_pending) {
-                        adaptive_gain = adapt_counts_per_pixel(adaptive_gain,
-                                                               static_cast<double>(adaptive_prev_move_x),
-                                                               static_cast<double>(adaptive_prev_error_x),
-                                                               static_cast<double>(error_x_now));
-                        adaptive_pending = false;
+                    }
+                    if (window_active) {
+                        ++window_frames;
+                        if (window_frames >= 8 || std::hypot(window_sent_x, window_sent_y) >= 12.0) {
+                            const double progress_x = static_cast<double>(window_error_x - error_x_now);
+                            const double progress_y = static_cast<double>(window_error_y - error_y_now);
+                            adaptive_gain = adapt_counts_per_pixel_window(adaptive_gain, window_sent_x, window_sent_y,
+                                                                          progress_x, progress_y);
+                            window_active = false;
+                        }
+                    }
+                    if (!window_active) {
+                        window_active = true;
+                        window_error_x = error_x_now;
+                        window_error_y = error_y_now;
+                        window_sent_x = 0.0;
+                        window_sent_y = 0.0;
+                        window_frames = 0;
                     }
                     aiming_was_held = true;
                     DetectionSettings effective = settings;
@@ -949,24 +981,21 @@ private:
                         if (mouse_output.move(move_x, move_y)) {
                             residual_x -= move_x;
                             residual_y -= move_y;
-                            adaptive_prev_error_x = error_x_now;
-                            adaptive_prev_move_x = move_x;
-                            adaptive_pending = move_x != 0;
+                            window_sent_x += static_cast<double>(move_x);
+                            window_sent_y += static_cast<double>(move_y);
                         } else {
                             ++input_failures;
                             residual_x = 0.0;
                             residual_y = 0.0;
-                            adaptive_pending = false;
                         }
-                    } else {
-                        adaptive_pending = false;
                     }
                 } else {
                     residual_x = 0.0;
                     residual_y = 0.0;
                     aim_state = {};
                     aiming_was_held = false;
-                    adaptive_pending = false;
+                    adaptive_track = -1;
+                    window_active = false;
                 }
 
                 const auto now = Clock::now();
@@ -1079,5 +1108,319 @@ void DetectionRuntime::set_paused(bool paused) noexcept { impl_->set_paused(paus
 void DetectionRuntime::start_calibration() noexcept { impl_->start_calibration(); }
 void DetectionRuntime::cancel_calibration() noexcept { impl_->cancel_calibration(); }
 RuntimeStatus DetectionRuntime::status() const { return impl_->status(); }
+
+namespace {
+bool load_test_frame(const std::filesystem::path& path, Frame& frame) {
+    IWICImagingFactory* factory = nullptr;
+    if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&factory))) ||
+        factory == nullptr) {
+        return false;
+    }
+    IWICBitmapDecoder* decoder = nullptr;
+    IWICBitmapFrameDecode* decoded = nullptr;
+    IWICFormatConverter* converter = nullptr;
+    bool ok = false;
+    HRESULT hr = factory->CreateDecoderFromFilename(path.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnLoad,
+                                                    &decoder);
+    if (SUCCEEDED(hr) && decoder != nullptr) {
+        hr = decoder->GetFrame(0, &decoded);
+    } else {
+        hr = E_FAIL;
+    }
+    if (SUCCEEDED(hr) && decoded != nullptr && SUCCEEDED(factory->CreateFormatConverter(&converter)) &&
+        converter != nullptr) {
+        hr = converter->Initialize(decoded, GUID_WICPixelFormat32bppBGR, WICBitmapDitherTypeNone, nullptr, 0.0F,
+                                   WICBitmapPaletteTypeCustom);
+        UINT width = 0, height = 0;
+        if (SUCCEEDED(hr)) hr = converter->GetSize(&width, &height);
+        if (SUCCEEDED(hr) && width > 0 && height > 0 && width <= 8192 && height <= 8192) {
+            std::vector<std::uint8_t> pixels(static_cast<std::size_t>(width) * height * 4U);
+            hr = converter->CopyPixels(nullptr, width * 4U, static_cast<UINT>(pixels.size()), pixels.data());
+            if (SUCCEEDED(hr)) {
+                const int target_w = 320;
+                const int target_h = 320;
+                frame.width = target_w;
+                frame.height = target_h;
+                frame.bgr.assign(static_cast<std::size_t>(target_w) * target_h * 3U, 0);
+                for (int y = 0; y < target_h; ++y) {
+                    const UINT sy = std::min(height - 1, static_cast<UINT>(y) * height / static_cast<UINT>(target_h));
+                    for (int x = 0; x < target_w; ++x) {
+                        const UINT sx = std::min(width - 1, static_cast<UINT>(x) * width / static_cast<UINT>(target_w));
+                        const auto* src = pixels.data() + (static_cast<std::size_t>(sy) * width + sx) * 4U;
+                        auto* dst = frame.bgr.data() + (static_cast<std::size_t>(y) * target_w + x) * 3U;
+                        dst[0] = src[0];
+                        dst[1] = src[1];
+                        dst[2] = src[2];
+                    }
+                }
+                ok = true;
+            }
+        }
+    }
+    if (converter != nullptr) converter->Release();
+    if (decoded != nullptr) decoded->Release();
+    if (decoder != nullptr) decoder->Release();
+    factory->Release();
+    return ok;
+}
+}  // namespace
+
+bool run_windows_self_test(const std::filesystem::path& model_path,
+                           const std::filesystem::path& frames_directory,
+                           std::string* report) noexcept {
+    std::ostringstream out;
+    bool all_passed = true;
+    const auto line = [&](bool pass, const std::string& text) {
+        out << (pass ? "[PASS] " : "[FAIL] ") << text << '\n';
+        if (!pass) all_passed = false;
+    };
+    out << "Grief Windows self-test\n";
+    try {
+        OnnxModel model(model_path);
+        out << "Model: " << model_path.filename().string() << " input " << model.input_width() << "x"
+            << model.input_height() << " classes " << model.class_count() << '\n';
+
+        // 1. Synthetic frame inference (works on any machine).
+        {
+            Frame blank;
+            blank.width = model.input_width();
+            blank.height = model.input_height();
+            blank.bgr.assign(static_cast<std::size_t>(blank.width) * blank.height * 3U, 0);
+            bool ok = false;
+            std::string failure;
+            try {
+                static_cast<void>(model.infer(blank, 20));
+                ok = true;
+            } catch (const std::exception& exception) {
+                failure = exception.what();
+            }
+            line(ok, "synthetic frame inference" + (ok ? std::string() : ": " + failure));
+        }
+
+        // 2. Real image frames: model -> detections -> target -> mouse counts.
+        bool tested_real_frames = false;
+        std::error_code directory_error;
+        if (!frames_directory.empty() && std::filesystem::is_directory(frames_directory, directory_error) &&
+            !directory_error) {
+            std::vector<std::filesystem::path> frame_paths;
+            for (std::filesystem::directory_iterator it(frames_directory, directory_error), end;
+                 !directory_error && it != end; it.increment(directory_error)) {
+                if (it->is_regular_file(directory_error) && !directory_error &&
+                    it->path().extension() == ".jpg") {
+                    frame_paths.push_back(it->path());
+                }
+            }
+            std::sort(frame_paths.begin(), frame_paths.end());
+            if (!frame_paths.empty()) {
+                tested_real_frames = true;
+                std::vector<Frame> frames;
+                for (const auto& path : frame_paths) {
+                    Frame loaded;
+                    if (load_test_frame(path, loaded)) frames.push_back(std::move(loaded));
+                }
+                line(frames.size() == frame_paths.size(),
+                     "loaded " + std::to_string(frames.size()) + " of " + std::to_string(frame_paths.size()) +
+                         " test frames");
+                std::size_t total_detections = 0;
+                std::size_t target_detections = 0;
+                std::map<int, int> class_histogram;
+                Detection best_target;
+                float best_confidence = -1.0F;
+                bool have_target = false;
+                for (const auto& frame : frames) {
+                    std::vector<Detection> detections;
+                    try {
+                        detections = model.infer(frame, 20);
+                    } catch (const std::exception& exception) {
+                        line(false, std::string("real frame inference threw: ") + exception.what());
+                        break;
+                    }
+                    DetectionTracker tracker;
+                    const auto tracked = tracker.update(detections);
+                    for (const auto& detection : tracked) {
+                        ++total_detections;
+                        ++class_histogram[detection.class_id];
+                        if (detection.class_id == 0 || detection.class_id == 1) {
+                            ++target_detections;
+                            if (detection.confidence > best_confidence) {
+                                best_confidence = detection.confidence;
+                                best_target = detection;
+                                have_target = true;
+                            }
+                        }
+                    }
+                }
+                std::string histogram_text;
+                for (const auto& [class_id, count] : class_histogram) {
+                    histogram_text += std::to_string(class_id) + ":" + std::to_string(count) + " ";
+                }
+                line(total_detections > 0,
+                     "real frame inference produced " + std::to_string(total_detections) +
+                         " detections (classes: " + (histogram_text.empty() ? "none" : histogram_text) + ")");
+                line(have_target, "real frames contain " + std::to_string(target_detections) +
+                                      " player/head detections");
+                if (have_target) {
+                    DetectionSettings settings;
+                    settings.confidence_percent = 20;
+                    DetectionTracker tracker;
+                    const auto tracked = tracker.update({best_target});
+                    const Detection target_box = tracked.front();
+                    const auto selection = select_target({target_box}, 320, 320, settings);
+                    line(selection.has_value(),
+                         selection ? "target selected from real detection: aim point (" +
+                                         std::to_string(selection->aim_point.x) + ", " +
+                                         std::to_string(selection->aim_point.y) + ") confidence " +
+                                         std::to_string(target_box.confidence)
+                                   : "target selection from real detection failed");
+                    if (selection) {
+                        AimState released_state;
+                        const auto released = cursor_delta(selection, 320, 320, settings, false, false, released_state);
+                        line(released.x == 0.0F && released.y == 0.0F,
+                             "movement is gated when the activation key is released");
+                        const float real_error_x = selection->aim_point.x - 160.0F;
+                        const float real_error_y = selection->aim_point.y - 160.0F;
+                        if (std::abs(real_error_x) > 4.0F || std::abs(real_error_y) > 4.0F) {
+                            AimState live_state;
+                            const auto live_move = cursor_delta(selection, 320, 320, settings, true, false, live_state);
+                            line(live_move.x != 0.0F || live_move.y != 0.0F,
+                                 "real detection produces non-zero cursor movement (" +
+                                     std::to_string(live_move.x) + ", " + std::to_string(live_move.y) + ")");
+                        }
+                        // Closed-loop convergence with the real detection box size.
+                        const float half_w = std::clamp(target_box.width() * 0.5F, 6.0F, 120.0F);
+                        const float half_h = std::clamp(target_box.height() * 0.5F, 6.0F, 160.0F);
+                        DetectionSettings loop;
+                        loop.sensitivity = 0.5;
+                        loop.smoothing = 0.85;
+                        loop.body_point_offset = 0.5;
+                        loop.calibration_enabled = true;
+                        loop.counts_per_pixel = 0.25;
+                        loop.aim_radius = 0;
+                        loop.lock_target = true;
+                        AimState loop_state;
+                        double residual_x = 0.0;
+                        double residual_y = 0.0;
+                        double error_x = 70.0;
+                        double error_y = -50.0;
+                        int moved_frames = 0;
+                        bool moved_right = false;
+                        bool moved_up = false;
+                        for (int step = 0; step < 240; ++step) {
+                            Detection box = target_box;
+                            box.class_id = 0;
+                            box.track_id = 7;
+                            box.velocity_x = 0.0F;
+                            box.velocity_y = 0.0F;
+                            box.left = 160.0F + static_cast<float>(error_x) - half_w;
+                            box.right = 160.0F + static_cast<float>(error_x) + half_w;
+                            box.top = 160.0F + static_cast<float>(error_y) - half_h;
+                            box.bottom = 160.0F + static_cast<float>(error_y) + half_h;
+                            const auto step_selection = select_target({box}, 320, 320, loop, 7);
+                            if (!step_selection) break;
+                            const auto movement = cursor_delta(step_selection, 320, 320, loop, true, false, loop_state);
+                            residual_x += movement.x;
+                            residual_y += movement.y;
+                            const int move_x = static_cast<int>(std::trunc(residual_x));
+                            const int move_y = static_cast<int>(std::trunc(residual_y));
+                            if (move_x != 0 || move_y != 0) {
+                                residual_x -= move_x;
+                                residual_y -= move_y;
+                                error_x -= static_cast<double>(move_x) / loop.counts_per_pixel;
+                                error_y -= static_cast<double>(move_y) / loop.counts_per_pixel;
+                                ++moved_frames;
+                                if (move_x > 0) moved_right = true;
+                                if (move_y < 0) moved_up = true;
+                            }
+                        }
+                        line(moved_frames >= 5 && moved_right && moved_up &&
+                                 std::abs(error_x) < 5.0 && std::abs(error_y) < 5.0,
+                             "closed-loop cursor movement from the real detection box converged (" +
+                                 std::to_string(moved_frames) + " moves, remaining error " +
+                                 std::to_string(error_x) + ", " + std::to_string(error_y) + ")");
+                    }
+                }
+            }
+        }
+        if (!tested_real_frames) {
+            out << "[INFO] no real test frames were provided; real-image detection check skipped\n";
+        }
+
+        // 3. Desktop capture.
+        {
+            bool ok = false;
+            std::string note;
+            try {
+                DesktopCapture capture(320, 320, 0, 0);
+                const Frame shot = capture.capture();
+                ok = shot.width == 320 && shot.height == 320 && shot.bgr.size() == 320U * 320U * 3U;
+                note = capture.uses_duplication() ? "DXGI Desktop Duplication" : "GDI BitBlt";
+            } catch (const std::exception& exception) {
+                note = exception.what();
+            } catch (...) {
+                note = "unknown capture failure";
+            }
+            line(ok, "desktop capture returned a 320x320 frame (" + note + ")");
+        }
+
+        // 4. Mouse output backends really move the cursor.
+        for (int backend = 1; backend <= 2; ++backend) {
+            POINT before{};
+            GetCursorPos(&before);
+            MouseOutput mouse;
+            mouse.configure(backend);
+            const bool sent = mouse.move(2, 1);
+            Sleep(25);
+            POINT after{};
+            GetCursorPos(&after);
+            const bool restored = mouse.move(-2, -1);
+            const bool moved = after.x != before.x || after.y != before.y;
+            line(sent && restored && moved,
+                 std::string(backend == 1 ? "mouse_event" : "SendInput") + " moved the cursor by (" +
+                     std::to_string(after.x - before.x) + ", " + std::to_string(after.y - before.y) + ") via " +
+                     mouse.name());
+            mouse.release();
+        }
+
+        // 5. Full detection runtime worker: model load + capture + inference loop.
+        {
+            DetectionRuntime runtime;
+            DetectionSettings run_settings;
+            run_settings.region_width = 320;
+            run_settings.region_height = 320;
+            run_settings.capture_fps = 30;
+            std::string error;
+            const bool started = runtime.start(model_path, run_settings, &error);
+            line(started, "detection runtime started" + (started ? std::string() : ": " + error));
+            if (started) {
+                bool processed = false;
+                std::string runtime_error;
+                const auto deadline = Clock::now() + std::chrono::seconds(25);
+                while (Clock::now() < deadline) {
+                    const auto status = runtime.status();
+                    if (!status.error.empty()) {
+                        runtime_error = status.error;
+                        break;
+                    }
+                    if (status.running && status.model_ready && status.inference_frames > 0) {
+                        processed = true;
+                        break;
+                    }
+                    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+                }
+                line(processed, "detection runtime loaded the model and processed screen frames" +
+                                    (runtime_error.empty() ? std::string() : ": " + runtime_error));
+                runtime.stop();
+                line(!runtime.status().running, "detection runtime stopped cleanly");
+            }
+        }
+    } catch (const std::exception& exception) {
+        line(false, std::string("self-test threw: ") + exception.what());
+    } catch (...) {
+        line(false, "self-test threw an unknown error");
+    }
+    out << (all_passed ? "SELF-TEST PASSED" : "SELF-TEST FAILED") << '\n';
+    if (report != nullptr) *report = out.str();
+    return all_passed;
+}
 
 }  // namespace aimtrainer

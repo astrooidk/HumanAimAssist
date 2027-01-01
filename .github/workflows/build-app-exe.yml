@@ -81,6 +81,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "CPU PyTorch install failed" }
           python -m pip install -r native/export-requirements.txt
           if ($LASTEXITCODE -ne 0) { throw "Model export dependencies install failed" }
+          python -m pip install opencv-python-headless
+          if ($LASTEXITCODE -ne 0) { throw "OpenCV install for the self-test failed" }
 
       - name: Build, test, and package the native application
         shell: pwsh
