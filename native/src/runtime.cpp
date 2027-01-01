@@ -232,7 +232,13 @@ bool write_detection_settings(const std::filesystem::path& path,
                << "crosshair_width = " << settings.crosshair_width << "\n"
                << "crosshair_period = " << settings.crosshair_period << "\n"
                << "crosshair_color = " << settings.crosshair_color << "\n"
-               << "render_fps = " << settings.render_fps << '\n';
+               << "render_fps = " << settings.render_fps << "\n\n"
+               << "[background]\n"
+               << "background_image = " << settings.background_image << "\n"
+               << "background_blur = " << settings.background_blur << "\n"
+               << "background_brightness = " << settings.background_brightness << "\n"
+               << "background_dim = " << settings.background_dim << "\n"
+               << "background_zoom = " << settings.background_zoom << '\n';
         output.flush();
         if (!output) {
             set_error(error, "Could not finish writing settings file.");
@@ -329,6 +335,18 @@ DetectionSettings normalize_settings(DetectionSettings settings) noexcept {
                    settings.crosshair_color.begin(), [](unsigned char ch) {
                        return static_cast<char>(std::tolower(ch));
                    });
+    if (!std::isfinite(settings.background_blur)) settings.background_blur = 0.0;
+    settings.background_blur = std::clamp(settings.background_blur, 0.0, 30.0);
+    if (!std::isfinite(settings.background_brightness)) settings.background_brightness = 1.0;
+    settings.background_brightness = std::clamp(settings.background_brightness, 0.4, 1.4);
+    if (!std::isfinite(settings.background_dim)) settings.background_dim = 0.0;
+    settings.background_dim = std::clamp(settings.background_dim, 0.0, 0.8);
+    if (!std::isfinite(settings.background_zoom)) settings.background_zoom = 1.0;
+    settings.background_zoom = std::clamp(settings.background_zoom, 1.0, 1.6);
+    if (settings.background_image.find_first_of("/\\") != std::string::npos ||
+        settings.background_image.find("..") != std::string::npos) {
+        settings.background_image.clear();
+    }
     return settings;
 }
 
@@ -826,6 +844,11 @@ DetectionSettings load_detection_settings(const std::filesystem::path& path, boo
     settings.crosshair_width = parse_number(get_value(values, "crosshair_width", get_value(values, "star_width")), settings.crosshair_width);
     settings.crosshair_period = parse_number(get_value(values, "crosshair_period", get_value(values, "star_speed")), settings.crosshair_period);
     settings.crosshair_color = get_value(values, "crosshair_color", get_value(values, "star_color", settings.crosshair_color));
+    settings.background_image = get_value(values, "background_image", settings.background_image);
+    settings.background_blur = parse_number(get_value(values, "background_blur"), settings.background_blur);
+    settings.background_brightness = parse_number(get_value(values, "background_brightness"), settings.background_brightness);
+    settings.background_dim = parse_number(get_value(values, "background_dim"), settings.background_dim);
+    settings.background_zoom = parse_number(get_value(values, "background_zoom"), settings.background_zoom);
     return normalize_settings(std::move(settings));
 }
 

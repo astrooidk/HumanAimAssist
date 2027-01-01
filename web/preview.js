@@ -59,6 +59,8 @@
     page: 'assist',
     search: '',
     closed: false,
+    bg: { blur: 0, brightness: 100, dim: 0, zoom: 100 },
+    bgName: '',
     det: Object.assign({}, DET_DEFAULTS),
     dirty: { assist: false },
     assist: { phase: 'stopped', fps: 0, inf: 0, ms: 0, det: 0, held: false, aiming: false, moves: 0, backend: '', calibrating: false, calProgress: 0, calResult: 0, calMessage: '' },
@@ -127,22 +129,86 @@
 
   // ------------------------------------------------------------------ backdrop
 
+  var BG_STORAGE = 'grief.background';
+  var BG_IMAGE_STORAGE = 'grief.backgroundImage';
+
+  function backgroundLabel() {
+    return state.bgName || 'Built-in backdrop';
+  }
+
+  function applyBackground() {
+    var root = document.documentElement;
+    root.style.setProperty('--bg-blur', Number(state.bg.blur || 0).toFixed(1) + 'px');
+    root.style.setProperty('--bg-brightness', (Number(state.bg.brightness || 100) / 100).toFixed(2));
+    root.style.setProperty('--bg-dim', (Number(state.bg.dim || 0) / 100).toFixed(2));
+    root.style.setProperty('--bg-zoom', (Number(state.bg.zoom || 100) / 100).toFixed(3));
+  }
+
+  function persistBackground() {
+    try {
+      localStorage.setItem(BG_STORAGE, JSON.stringify(state.bg));
+    } catch (err) { /* storage may be unavailable */ }
+  }
+
+  function setBackgroundImage(src, name, persist) {
+    var image = $('#backdropImage');
+    var backdrop = $('#backdrop');
+    if (!image || !backdrop) return;
+    if (src) {
+      image.style.backgroundImage = 'url("' + src + '")';
+      backdrop.classList.add('has-image');
+      state.bgName = name || 'Custom image';
+      if (persist) {
+        try { localStorage.setItem(BG_IMAGE_STORAGE, src); }
+        catch (err) { toast('This image is too large to remember after a reload; it stays for this session.', 2); }
+      }
+    } else {
+      image.style.backgroundImage = '';
+      backdrop.classList.remove('has-image');
+      state.bgName = '';
+      if (persist) {
+        try { localStorage.removeItem(BG_IMAGE_STORAGE); } catch (err) { /* ignore */ }
+      }
+    }
+    var label = $('#bgName');
+    if (label) label.textContent = backgroundLabel();
+  }
+
   function loadBackdrop() {
-    var el = $('#backdrop');
-    if (!el) return;
+    var stored = null;
+    try { stored = localStorage.getItem(BG_IMAGE_STORAGE); } catch (err) { stored = null; }
+    if (stored) {
+      setBackgroundImage(stored, 'Custom image', false);
+      return;
+    }
     var index = 0;
     function next() {
-      if (index >= BACKGROUND_CANDIDATES.length) return;
+      if (index >= BACKGROUND_CANDIDATES.length) {
+        setBackgroundImage('', '', false);
+        return;
+      }
       var src = BACKGROUND_CANDIDATES[index++];
       var img = new Image();
-      img.onload = function () {
-        el.style.backgroundImage = 'url("' + src + '")';
-        el.classList.add('has-image');
-      };
+      img.onload = function () { setBackgroundImage(src, src.split('/').pop(), false); };
       img.onerror = next;
       img.src = src;
     }
     next();
+  }
+
+  function restoreBackgroundSettings() {
+    try {
+      var raw = localStorage.getItem(BG_STORAGE);
+      if (raw) {
+        var saved = JSON.parse(raw);
+        if (saved && typeof saved === 'object') {
+          ['blur', 'brightness', 'dim', 'zoom'].forEach(function (key) {
+            if (typeof saved[key] === 'number' && isFinite(saved[key])) state.bg[key] = saved[key];
+          });
+        }
+      }
+    } catch (err) { /* ignore */ }
+    applyBackground();
   }
 
   // ------------------------------------------------------------------ notifications
@@ -543,6 +609,11 @@
           void valEl.offsetWidth;
           valEl.classList.add('bump');
         }
+        if (bind.indexOf('bg.') === 0) {
+          applyBackground();
+          persistBackground();
+          return;
+        }
         onSettingChanged();
       }
       function fromClientX(clientX) {
@@ -842,6 +913,17 @@
       pickRow('det.pause_key', 'Pause key', comboText('det.pause_key')));
 
     var right = '';
+    right += card('monitor', 'Background', 'The image behind the interface. Adjust its blur and tone; it stays on this device.',
+      '<div class="row"><span class="lbl">Image</span>' +
+      '<button class="pick" type="button" data-action="pick-background"><span id="bgName">' + esc(backgroundLabel()) + '</span>' + icon('folder', 13) + '</button></div>' +
+      '<input type="file" id="bgFile" accept="image/png,image/jpeg,image/gif,image/webp,image/bmp" hidden>' +
+      sliderHtml(spec('bg.blur', 'Blur', 0, 30, { unit: ' px' })) +
+      sliderHtml(spec('bg.brightness', 'Brightness', 40, 140, { unit: '%' })) +
+      sliderHtml(spec('bg.dim', 'Dim', 0, 80, { unit: '%' })) +
+      sliderHtml(spec('bg.zoom', 'Zoom', 100, 160, { unit: '%' })) +
+      '<div class="actions-row"><button class="btn" type="button" data-action="clear-background">Use built-in backdrop</button></div>' +
+      '<p class="note">Choose a PNG, JPG, GIF or WebP from this device. The built-in backdrop is used until an image is chosen.</p>');
+
     right += card('target', 'Target selection', 'Which detection is chosen and held.',
       sliderHtml(spec('det.confidence_percent', 'Model confidence', 1, 99, { unit: '%' })) +
       sliderHtml(spec('det.aim_radius', 'Aim radius (0 = off)', 0, 1200, { unit: ' px', zero: 'Off' })) +
@@ -853,9 +935,7 @@
     right += card('eye', 'Overlay & crosshair', 'What the visible overlay draws.',
       checkRow('det.show_overlay', 'Show transparent overlay') +
       checkRow('det.show_capture_border', 'Capture-region border') +
-      checkRow('det.show_boxes', 'Detection boxes') +
-      checkRow('det.show_labels', 'Class labels') +
-      checkRow('det.show_confidence', 'Confidence values') +
+      checkRow('det.show_boxes', 'Detection boxes (one rainbow outline each)') +
       checkRow('det.show_target_line', 'Selected-target line') +
       checkRow('det.show_prediction_line', 'Prediction line') +
       checkRow('det.show_aim_radius', 'Aim-radius ring') +
@@ -1228,6 +1308,18 @@
       renderLayer();
       refreshStatus();
     },
+    'pick-background': function () {
+      var input = $('#bgFile');
+      if (input) {
+        input.value = '';
+        input.click();
+      }
+    },
+    'clear-background': function () {
+      setBackgroundImage('', '', true);
+      loadBackdrop();
+      toast('Using the built-in backdrop', 0);
+    },
     'close-panel': function () { closePanel(); },
     'dialog-cancel': function () { closeDialog(); },
     'dialog-accept': function () {
@@ -1254,7 +1346,23 @@
 
   function init() {
     renderAll(false);
+    restoreBackgroundSettings();
     loadBackdrop();
+
+    var bgFile = $('#bgFile');
+    if (bgFile) {
+      bgFile.addEventListener('change', function () {
+        var file = bgFile.files && bgFile.files[0];
+        if (!file) return;
+        var reader = new FileReader();
+        reader.onload = function () {
+          setBackgroundImage(String(reader.result), file.name, true);
+          toast('Background changed to ' + file.name, 1);
+        };
+        reader.onerror = function () { toast('That image could not be read', 3); };
+        reader.readAsDataURL(file);
+      });
+    }
 
     var search = $('#search');
     if (search) {

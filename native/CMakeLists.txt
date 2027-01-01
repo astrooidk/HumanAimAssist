@@ -53,7 +53,7 @@ if(WIN32)
   add_executable(AimTrainer WIN32 src/win_main.cpp src/win_runtime.cpp)
   target_include_directories(AimTrainer PRIVATE "${ONNXRUNTIME_INCLUDE_DIR}")
   target_link_libraries(AimTrainer PRIVATE aimtrainer_core "${ONNXRUNTIME_LIBRARY}" imkit::imkit host_imgui
-    comdlg32 d3d11 dxgi d3dcompiler setupapi hid)
+    comdlg32 d3d11 dxgi d3dcompiler setupapi hid windowscodecs dwmapi)
   target_compile_definitions(AimTrainer PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
   if(MSVC)
     target_compile_options(AimTrainer PRIVATE /W4 /permissive- /utf-8)

@@ -1,4 +1,4 @@
-name: Build Aim Trainer (native Windows x64)
+name: Build Grief (native Windows x64)
 
 on:
   workflow_dispatch:
@@ -87,7 +87,7 @@ jobs:
       - name: Upload Windows build artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: AimTrainer-native-windows-x64
+          name: Grief-native-windows-x64
           path: |
             dist/AimTrainer/AimTrainer.exe
             dist/AimTrainer/AimTrainer.exe.sha256
@@ -101,7 +101,7 @@ jobs:
         uses: softprops/action-gh-release@v3
         with:
           tag_name: latest
-          name: Aim Trainer (latest)
+          name: Grief (latest)
           draft: false
           prerelease: false
           make_latest: "true"

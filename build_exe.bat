@@ -34,7 +34,7 @@ if errorlevel 1 (
 powershell -NoProfile -ExecutionPolicy Bypass -File native\build_windows.ps1 || goto :fail
 
 echo.
-echo Native C++20 Aim Trainer, regression tests, inference smoke test, and ZIP build succeeded.
+echo Grief native C++20 build, regression tests, inference smoke test, and ZIP build succeeded.
 echo EXE: dist\AimTrainer\AimTrainer.exe
 echo ZIP: dist\AimTrainer.zip
 echo Python is used only to export .pt model weights to ONNX.

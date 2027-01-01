@@ -52,6 +52,11 @@ struct DetectionSettings {
     int crosshair_width{2};
     double crosshair_period{4.0};
     std::string crosshair_color{"#45c3ff"};
+    double background_blur{0.0};
+    double background_brightness{1.0};
+    double background_dim{0.0};
+    double background_zoom{1.0};
+    std::string background_image;
 };
 
 struct Frame {

@@ -505,7 +505,7 @@ bool delete_profile(const std::filesystem::path& directory,
 std::string run_diagnostics(const std::filesystem::path& config_path,
                             const std::filesystem::path& profile_directory) {
     std::ostringstream report;
-    report << "Aim Trainer diagnostics\n"
+    report << "Grief diagnostics\n"
            << "Build: C++20 standalone practice app\n"
            << "External game capture: not used\n"
            << "Global mouse input / injection: not used\n\n";
