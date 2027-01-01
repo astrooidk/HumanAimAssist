@@ -288,6 +288,17 @@ private:
     bool cached_valid_{};
 };
 
+struct InferenceDebug {
+    std::vector<std::int64_t> shape;
+    std::string layout;
+    int anchors{};
+    int anchors_scored_above_20_percent{};
+    int anchors_logit_like{};
+    float best_score{-1.0F};
+    float min_value{0.0F};
+    float max_value{0.0F};
+};
+
 class OnnxModel {
 public:
     explicit OnnxModel(const std::filesystem::path& path)
@@ -323,7 +334,8 @@ public:
         if (names) class_count_ = model_class_count_from_names(names.get());
     }
 
-    [[nodiscard]] std::vector<Detection> infer(const Frame& frame, int confidence_percent) {
+    [[nodiscard]] std::vector<Detection> infer(const Frame& frame, int confidence_percent,
+                                               InferenceDebug* debug = nullptr) {
         const auto prepared = preprocess_frame(frame, input_width_, input_height_);
         const std::array<std::int64_t, 4> input_shape{1, 3, input_height_, input_width_};
         auto tensor = Ort::Value::CreateTensor<float>(memory_info_,
@@ -343,6 +355,67 @@ public:
         const auto shape = tensor_info.GetShape();
         const auto values = outputs.front().GetTensorData<float>();
         const auto count = tensor_info.GetElementCount();
+        if (debug != nullptr) {
+            debug->shape = shape;
+            debug->anchors = 0;
+            debug->anchors_scored_above_20_percent = 0;
+            debug->anchors_logit_like = 0;
+            debug->best_score = -1.0F;
+            debug->min_value = 0.0F;
+            debug->max_value = 0.0F;
+            debug->layout = "unknown";
+            if (count > 0) {
+                float min_value = values[0];
+                float max_value = values[0];
+                for (std::size_t index = 0; index < count; ++index) {
+                    min_value = std::min(min_value, values[index]);
+                    max_value = std::max(max_value, values[index]);
+                }
+                debug->min_value = min_value;
+                debug->max_value = max_value;
+            }
+            if (shape.size() >= 2U && shape.size() <= 3U) {
+                std::size_t rows = static_cast<std::size_t>(shape[shape.size() == 3U ? 1U : 0U]);
+                std::size_t columns = static_cast<std::size_t>(shape[shape.size() == 3U ? 2U : 1U]);
+                const bool end_to_end_rows = columns == 6U && rows <= 300U;
+                if (!end_to_end_rows && rows <= 512U && rows < columns) std::swap(rows, columns);
+                const bool end_to_end = columns == 6U && rows <= 300U;
+                const bool has_objectness = !end_to_end && class_count_ > 0 &&
+                                            columns == static_cast<std::size_t>(class_count_ + 5);
+                const std::size_t class_offset = has_objectness ? 5U : 4U;
+                const std::size_t row_major_rows = static_cast<std::size_t>(shape[shape.size() == 3U ? 1U : 0U]);
+                const bool row_major = rows == row_major_rows;
+                const auto access = [&](std::size_t row, std::size_t column) {
+                    return row_major ? values[row * columns + column] : values[column * rows + row];
+                };
+                debug->layout = end_to_end ? "end-to-end rows" : (row_major ? "rows x features" : "features x rows");
+                if (!end_to_end && rows * columns == count) {
+                    debug->anchors = static_cast<int>(rows);
+                    for (std::size_t row = 0; row < rows; ++row) {
+                        float best = -1000000.0F;
+                        for (std::size_t column = class_offset; column < columns; ++column) {
+                            const float value = access(row, column);
+                            if (std::isfinite(value) && value > best) best = value;
+                        }
+                        if (std::isfinite(best)) {
+                            if (best > debug->best_score) debug->best_score = best;
+                            if (best >= 0.2F && best <= 1.0F) ++debug->anchors_scored_above_20_percent;
+                            if (best > 1.0F) ++debug->anchors_logit_like;
+                        }
+                    }
+                } else if (end_to_end && rows * columns == count) {
+                    debug->anchors = static_cast<int>(rows);
+                    for (std::size_t row = 0; row < rows; ++row) {
+                        const float score = access(row, 4U);
+                        if (std::isfinite(score)) {
+                            if (score > debug->best_score) debug->best_score = score;
+                            if (score >= 0.2F && score <= 1.0F) ++debug->anchors_scored_above_20_percent;
+                            if (score > 1.0F) ++debug->anchors_logit_like;
+                        }
+                    }
+                }
+            }
+        }
         return decode_yolo_output(std::span<const float>(values, count), shape, prepared.transform,
                                   static_cast<float>(confidence_percent) / 100.0F,
                                   0.50F, 100U, class_count_);
@@ -1110,7 +1183,8 @@ void DetectionRuntime::cancel_calibration() noexcept { impl_->cancel_calibration
 RuntimeStatus DetectionRuntime::status() const { return impl_->status(); }
 
 namespace {
-bool load_test_frame(const std::filesystem::path& path, Frame& frame) {
+bool load_test_frame(const std::filesystem::path& path, Frame& frame, int* source_width = nullptr,
+                     int* source_height = nullptr) {
     IWICImagingFactory* factory = nullptr;
     if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&factory))) ||
         factory == nullptr) {
@@ -1134,6 +1208,8 @@ bool load_test_frame(const std::filesystem::path& path, Frame& frame) {
         UINT width = 0, height = 0;
         if (SUCCEEDED(hr)) hr = converter->GetSize(&width, &height);
         if (SUCCEEDED(hr) && width > 0 && height > 0 && width <= 8192 && height <= 8192) {
+            if (source_width != nullptr) *source_width = static_cast<int>(width);
+            if (source_height != nullptr) *source_height = static_cast<int>(height);
             std::vector<std::uint8_t> pixels(static_cast<std::size_t>(width) * height * 4U);
             hr = converter->CopyPixels(nullptr, width * 4U, static_cast<UINT>(pixels.size()), pixels.data());
             if (SUCCEEDED(hr)) {
@@ -1214,27 +1290,60 @@ bool run_windows_self_test(const std::filesystem::path& model_path,
             if (!frame_paths.empty()) {
                 tested_real_frames = true;
                 std::vector<Frame> frames;
+                int first_source_w = 0;
+                int first_source_h = 0;
                 for (const auto& path : frame_paths) {
                     Frame loaded;
-                    if (load_test_frame(path, loaded)) frames.push_back(std::move(loaded));
+                    int sw = 0, sh = 0;
+                    if (load_test_frame(path, loaded, &sw, &sh)) {
+                        if (frames.empty()) {
+                            first_source_w = sw;
+                            first_source_h = sh;
+                        }
+                        frames.push_back(std::move(loaded));
+                    }
                 }
                 line(frames.size() == frame_paths.size(),
                      "loaded " + std::to_string(frames.size()) + " of " + std::to_string(frame_paths.size()) +
-                         " test frames");
+                         " test frames (source " + std::to_string(first_source_w) + "x" +
+                         std::to_string(first_source_h) + ")");
+                if (!frames.empty()) {
+                    double luma_sum = 0.0;
+                    for (std::size_t index = 0; index < frames.front().bgr.size(); ++index) {
+                        luma_sum += frames.front().bgr[index];
+                    }
+                    const double mean_luma = luma_sum / std::max<std::size_t>(1U, frames.front().bgr.size());
+                    out << "[INFO] first frame mean pixel value " << mean_luma << '\n';
+                }
                 std::size_t total_detections = 0;
+                std::size_t total_low_detections = 0;
                 std::size_t target_detections = 0;
                 std::map<int, int> class_histogram;
                 Detection best_target;
                 float best_confidence = -1.0F;
                 bool have_target = false;
+                bool debug_logged = false;
                 for (const auto& frame : frames) {
+                    InferenceDebug debug;
                     std::vector<Detection> detections;
                     try {
-                        detections = model.infer(frame, 20);
+                        detections = model.infer(frame, 20, debug_logged ? nullptr : &debug);
                     } catch (const std::exception& exception) {
                         line(false, std::string("real frame inference threw: ") + exception.what());
                         break;
                     }
+                    if (!debug_logged) {
+                        debug_logged = true;
+                        std::string shape_text;
+                        for (const auto value : debug.shape) shape_text += std::to_string(value) + " ";
+                        out << "[INFO] output shape [" << shape_text << "] layout " << debug.layout
+                            << " anchors " << debug.anchors << " best score " << debug.best_score
+                            << " scored>=0.2 " << debug.anchors_scored_above_20_percent << " logit-like "
+                            << debug.anchors_logit_like << " value range [" << debug.min_value << ", "
+                            << debug.max_value << "]\n";
+                    }
+                    std::vector<Detection> low_detections = model.infer(frame, 1);
+                    total_low_detections += low_detections.size();
                     DetectionTracker tracker;
                     const auto tracked = tracker.update(detections);
                     for (const auto& detection : tracked) {
@@ -1256,7 +1365,8 @@ bool run_windows_self_test(const std::filesystem::path& model_path,
                 }
                 line(total_detections > 0,
                      "real frame inference produced " + std::to_string(total_detections) +
-                         " detections (classes: " + (histogram_text.empty() ? "none" : histogram_text) + ")");
+                         " detections (classes: " + (histogram_text.empty() ? "none" : histogram_text) +
+                         "; low-confidence boxes: " + std::to_string(total_low_detections) + ")");
                 line(have_target, "real frames contain " + std::to_string(target_detections) +
                                       " player/head detections");
                 if (have_target) {
