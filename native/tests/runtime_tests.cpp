@@ -207,7 +207,7 @@ int main() {
         // ---- Full YOLO output layout used by the bundled model: (1, 4 + classes, anchors)
         {
             constexpr int classes = 10;
-            constexpr int anchors = 3;
+            constexpr int anchors = 16;
             const int columns = 4 + classes;
             std::vector<float> output(static_cast<std::size_t>(columns) * anchors, 0.0F);
             auto set = [&](int feature, int anchor, float value) {
@@ -231,8 +231,14 @@ int main() {
             const auto high_conf = decode_yolo_output(output, shape, model_transform, 0.85F, 0.5F, 100, classes);
             check(high_conf.size() == 1 && high_conf.front().class_id == 0,
                   "confidence threshold filters lower-scoring boxes");
-            const std::vector<float> normalized{0.5F, 0.5F, 0.1F, 0.2F, 0.9F};
-            const std::vector<std::int64_t> normalized_shape{1, 5, 1};
+            constexpr int normalized_anchors = 10;
+            std::vector<float> normalized(5 * normalized_anchors, 0.0F);
+            auto set_normalized = [&](int feature, int anchor, float value) {
+                normalized[static_cast<std::size_t>(feature) * normalized_anchors + anchor] = value;
+            };
+            set_normalized(0, 0, 0.5F); set_normalized(1, 0, 0.5F); set_normalized(2, 0, 0.1F);
+            set_normalized(3, 0, 0.2F); set_normalized(4, 0, 0.9F);
+            const std::vector<std::int64_t> normalized_shape{1, 5, normalized_anchors};
             const LetterboxTransform letterbox_transform{640, 480, 640, 640, 1.0F, 0.0F, 80.0F};
             const auto from_normalized = decode_yolo_output(normalized, normalized_shape, letterbox_transform, 0.2F,
                                                             0.5F, 100, 1);

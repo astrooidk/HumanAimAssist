@@ -395,8 +395,6 @@ PreparedInput preprocess_frame(const Frame& frame, int input_width, int input_he
             const int output_x = left + x;
             if (output_x < 0 || output_x >= input_width) continue;
 
-            const auto pixel_offset = (static_cast<std::size_t>(output_y) * static_cast<std::size_t>(input_width) +
-                                       static_cast<std::size_t>(output_x)) * 3U;
             const auto p00 = (static_cast<std::size_t>(y0) * static_cast<std::size_t>(frame.width) +
                               static_cast<std::size_t>(x0)) * 3U;
             const auto p01 = (static_cast<std::size_t>(y0) * static_cast<std::size_t>(frame.width) +
