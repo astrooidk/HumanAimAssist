@@ -12,6 +12,8 @@ on:
     paths:
       - "native/**"
       - "models/**"
+      - "web/fonts/**"
+      - "web/background.*"
       - "grief_ai_app/export_onnx.py"
       - "README.txt"
       - "build_exe.bat"
@@ -23,6 +25,8 @@ on:
     paths:
       - "native/**"
       - "models/**"
+      - "web/fonts/**"
+      - "web/background.*"
       - "grief_ai_app/export_onnx.py"
       - "README.txt"
       - "build_exe.bat"
