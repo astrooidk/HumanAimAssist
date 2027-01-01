@@ -207,6 +207,9 @@ bool write_detection_settings(const std::filesystem::path& path,
                << "smoothing = " << settings.smoothing << "\n"
                << "prediction_seconds = " << settings.prediction_seconds << "\n"
                << "body_point_offset = " << settings.body_point_offset << "\n"
+               << "fov_degrees = " << settings.fov_degrees << "\n"
+               << "mouse_dpi = " << settings.mouse_dpi << "\n"
+               << "game_sensitivity = " << settings.game_sensitivity << "\n"
                << "lock_target = " << (settings.lock_target ? "true" : "false") << "\n"
                << "include_training_targets = " << (settings.include_training_targets ? "true" : "false") << "\n"
                << "prefer_head_point = " << (settings.prefer_head_point ? "true" : "false") << "\n\n"
@@ -303,6 +306,11 @@ DetectionSettings normalize_settings(DetectionSettings settings) noexcept {
     settings.prediction_seconds = std::clamp(settings.prediction_seconds, 0.0, 0.5);
     if (!std::isfinite(settings.body_point_offset)) settings.body_point_offset = 0.1;
     settings.body_point_offset = std::clamp(settings.body_point_offset, 0.0, 1.0);
+    if (!std::isfinite(settings.fov_degrees)) settings.fov_degrees = 30.0;
+    settings.fov_degrees = std::clamp(settings.fov_degrees, 5.0, 170.0);
+    settings.mouse_dpi = std::clamp(settings.mouse_dpi, 100, 32000);
+    if (!std::isfinite(settings.game_sensitivity)) settings.game_sensitivity = 1.0;
+    settings.game_sensitivity = std::clamp(settings.game_sensitivity, 0.05, 20.0);
     settings.crosshair_size = std::clamp(settings.crosshair_size, 3, 80);
     settings.crosshair_width = std::clamp(settings.crosshair_width, 1, 8);
     if (!std::isfinite(settings.crosshair_period)) settings.crosshair_period = 4.0;
@@ -593,7 +601,10 @@ std::optional<TargetSelection> select_target(const std::vector<Detection>& detec
         if (detection.class_id != 0 && !is_head && !(settings.include_training_targets && is_training_target)) continue;
 
         PointF aim_point = detection.center();
-        if (!is_head) aim_point.y -= settings.body_point_offset * detection.height();
+        if (!is_head) {
+            // Aim near the top of the body box, where the head is.
+            aim_point.y = detection.top + static_cast<float>(settings.body_point_offset) * detection.height();
+        }
         float distance_x = aim_point.x - center.x;
         float distance_y = aim_point.y - center.y;
         float distance_squared = distance_x * distance_x + distance_y * distance_y;
@@ -664,17 +675,19 @@ PointF cursor_delta(const std::optional<TargetSelection>& target,
         return {};
     }
     const auto settings = normalize_settings(unvalidated_settings);
-    if (!settings.show_overlay) {
-        state = {};
-        return {};
-    }
-    const float raw_x = (target->predicted_point.x - static_cast<float>(frame_width) * 0.5F) *
-                        static_cast<float>(settings.sensitivity);
-    const float raw_y = (target->predicted_point.y - static_cast<float>(frame_height) * 0.5F) *
-                        static_cast<float>(settings.sensitivity);
-    const float smoothing = static_cast<float>(settings.smoothing);
-    state.delta_x = state.delta_x * (1.0F - smoothing) + raw_x * smoothing;
-    state.delta_y = state.delta_y * (1.0F - smoothing) + raw_y * smoothing;
+    // Angular error of the target inside the captured field of view, converted
+    // to mouse counts with the user's DPI and in-game sensitivity.
+    const float deg_per_pixel = static_cast<float>(settings.fov_degrees) / static_cast<float>(frame_width);
+    const float counts_per_degree = static_cast<float>(settings.mouse_dpi) *
+                                    static_cast<float>(settings.game_sensitivity) / 360.0F;
+    const float response = static_cast<float>(settings.sensitivity) * 0.35F;
+    const float error_x = (target->predicted_point.x - static_cast<float>(frame_width) * 0.5F) * deg_per_pixel;
+    const float error_y = (target->predicted_point.y - static_cast<float>(frame_height) * 0.5F) * deg_per_pixel;
+    const float desired_x = error_x * response * counts_per_degree;
+    const float desired_y = error_y * response * counts_per_degree;
+    const float carry = std::clamp(static_cast<float>(settings.smoothing), 0.05F, 0.95F);
+    state.delta_x = state.delta_x * carry + desired_x * (1.0F - carry);
+    state.delta_y = state.delta_y * carry + desired_y * (1.0F - carry);
     if (!std::isfinite(state.delta_x) || !std::isfinite(state.delta_y)) {
         state = {};
         return {};
@@ -709,6 +722,9 @@ DetectionSettings load_detection_settings(const std::filesystem::path& path, boo
     settings.smoothing = parse_number(get_value(values, "smoothing", get_value(values, "aim_smoothing")), settings.smoothing);
     settings.prediction_seconds = parse_number(get_value(values, "prediction_seconds", get_value(values, "prediction_interval")), settings.prediction_seconds);
     settings.body_point_offset = parse_number(get_value(values, "body_point_offset", get_value(values, "body_y_offset")), settings.body_point_offset);
+    settings.fov_degrees = parse_number(get_value(values, "fov_degrees", get_value(values, "mouse_fov_width")), settings.fov_degrees);
+    settings.mouse_dpi = parse_number(get_value(values, "mouse_dpi"), settings.mouse_dpi);
+    settings.game_sensitivity = parse_number(get_value(values, "game_sensitivity", get_value(values, "mouse_sensitivity")), settings.game_sensitivity);
     settings.lock_target = parse_bool(get_value(values, "lock_target", get_value(values, "mouse_lock_target")), settings.lock_target);
     settings.include_training_targets = parse_bool(get_value(values, "include_training_targets", get_value(values, "hideout_targets")), settings.include_training_targets);
     settings.prefer_head_point = parse_bool(get_value(values, "prefer_head_point"), settings.prefer_head_point);

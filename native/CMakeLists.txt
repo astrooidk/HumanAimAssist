@@ -29,7 +29,7 @@ if(WIN32)
     src/ui_theme.cpp src/ui_widgets.cpp)
   target_include_directories(AimTrainer PRIVATE "${ONNXRUNTIME_INCLUDE_DIR}")
   target_link_libraries(AimTrainer PRIVATE aimtrainer_core "${ONNXRUNTIME_LIBRARY}"
-    comdlg32 gdiplus)
+    comdlg32 gdiplus d3d11 dxgi)
   target_compile_definitions(AimTrainer PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
   if(MSVC)
     target_compile_options(AimTrainer PRIVATE /W4 /permissive- /utf-8)

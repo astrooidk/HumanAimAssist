@@ -28,6 +28,9 @@ struct DetectionSettings {
     double smoothing{0.85};
     double prediction_seconds{0.05};
     double body_point_offset{0.10};
+    double fov_degrees{30.0};
+    int mouse_dpi{800};
+    double game_sensitivity{1.0};
     bool lock_target{true};
     bool include_training_targets{false};
     bool prefer_head_point{true};

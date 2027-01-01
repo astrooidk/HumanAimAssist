@@ -72,22 +72,35 @@ int main() {
         DetectionSettings settings;
         settings.aim_radius = 180;
         settings.sensitivity = 0.5;
-        settings.smoothing = 1.0;
+        settings.smoothing = 0.05;
         settings.body_point_offset = 0.0;
         const auto selection = select_target({detection}, 640, 480, settings);
         check(selection.has_value(), "eligible person detection is selected");
+        check(near(selection->aim_point.y, 180.0F), "body aim point sits at the configured height from the top of the box");
         AimState aim_state;
         const auto gated = cursor_delta(selection, 640, 480, settings, false, false, aim_state);
         check(near(gated.x, 0.0F) && near(gated.y, 0.0F), "cursor movement is gated when activation is released");
         const auto active = cursor_delta(selection, 640, 480, settings, true, false, aim_state);
-        check(near(active.x, 40.0F) && near(active.y, -20.0F), "held activation produces configured relative delta");
+        check(active.x > 0.0F && active.y < 0.0F, "held activation moves toward the target");
+        check(active.x < 5.0F && active.y > -5.0F, "movement is calibrated in mouse counts, not raw pixels");
         settings.show_overlay = false;
-        const auto hidden_overlay = cursor_delta(selection, 640, 480, settings, true, false, aim_state);
-        check(near(hidden_overlay.x, 0.0F) && near(hidden_overlay.y, 0.0F),
-              "disabled visible overlay gates cursor movement");
+        AimState hidden_state;
+        const auto hidden_overlay = cursor_delta(selection, 640, 480, settings, true, false, hidden_state);
+        check(hidden_overlay.x > 0.0F && hidden_overlay.y < 0.0F, "hiding the overlay does not stop cursor movement");
         settings.show_overlay = true;
         const auto paused = cursor_delta(selection, 640, 480, settings, true, true, aim_state);
         check(near(paused.x, 0.0F) && near(paused.y, 0.0F), "pause interrupts cursor assistance");
+
+        Detection head;
+        head.left = 392.0F;
+        head.top = 172.0F;
+        head.right = 408.0F;
+        head.bottom = 190.0F;
+        head.confidence = 0.8F;
+        head.class_id = 1;
+        const auto head_selection = select_target({detection, head}, 640, 480, settings);
+        check(head_selection.has_value() && near(head_selection->aim_point.x, 400.0F) &&
+              near(head_selection->aim_point.y, 181.0F), "head detections are preferred as the aim point");
 
         const auto temp = std::filesystem::temp_directory_path() / "aimtrainer-runtime-tests";
         std::error_code file_error;

@@ -262,9 +262,9 @@ bool nav_item(Ui& ui, const std::string& id, const Rect& rect, Icon icon, const 
         canvas.fill_rounded(rect, radius, with_alpha(color_from_hex(0xFFFFFF), static_cast<unsigned>(9.0F * hover * (1.0F - sel))));
     }
     if (sel > 0.01F) {
-        canvas.fill_rounded_gradient(rect, radius, with_alpha(palette::violet, static_cast<unsigned>(58.0F * sel)),
-                                     with_alpha(palette::periwinkle, static_cast<unsigned>(16.0F * sel)), false);
-        canvas.stroke_rounded(rect, radius, with_alpha(palette::violet, static_cast<unsigned>(86.0F * sel)));
+        canvas.fill_rounded_gradient(rect, radius, with_alpha(palette::violet, static_cast<unsigned>(78.0F * sel)),
+                                     with_alpha(palette::periwinkle, static_cast<unsigned>(24.0F * sel)), false);
+        canvas.stroke_rounded(rect, radius, with_alpha(palette::violet, static_cast<unsigned>(120.0F * sel)));
     }
     if (it.down) canvas.fill_rounded(rect, radius, with_alpha(color_from_hex(0x000000), 34));
 
@@ -562,10 +562,10 @@ void hairline(Ui& ui, float x1, float x2, float y) {
 void section_header(Ui& ui, const Rect& rect, const std::string& title, const std::string& detail) {
     Canvas& canvas = ui.canvas();
     canvas.text(Rect{rect.x, rect.y, rect.w - 180.0F, rect.h}, title, FontRole::text, type::card_title,
-                type::semibold, color_from_hex(0xC9CEDD));
+                type::semibold, color_from_hex(0xE4E8F4));
     if (!detail.empty()) {
         canvas.text(Rect{rect.x + 140.0F, rect.y, rect.w - 140.0F, rect.h}, detail, FontRole::text, type::helper,
-                    type::regular, palette::dim, Align::right);
+                    type::regular, palette::muted, Align::right);
     }
 }
 

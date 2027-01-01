@@ -51,34 +51,34 @@ constexpr Color mix(Color a, Color b, float t) noexcept {
 namespace palette {
 
 inline constexpr Color ink{0x08, 0x09, 0x0D, 255};
-inline constexpr Color rail{0x0B, 0x0C, 0x11, 255};
-inline constexpr Color rail_hover{0x12, 0x14, 0x1C, 255};
-inline constexpr Color surface{0x0E, 0x10, 0x16, 255};
-inline constexpr Color card{0x12, 0x14, 0x1B, 255};
-inline constexpr Color card_raised{0x17, 0x1A, 0x23, 255};
-inline constexpr Color inset{0x0C, 0x0D, 0x13, 255};
-inline constexpr Color control{0x1A, 0x1D, 0x27, 255};
-inline constexpr Color control_hover{0x21, 0x25, 0x31, 255};
-inline constexpr Color control_press{0x16, 0x18, 0x21, 255};
+inline constexpr Color rail{0x0C, 0x0E, 0x15, 255};
+inline constexpr Color rail_hover{0x14, 0x17, 0x21, 255};
+inline constexpr Color surface{0x10, 0x13, 0x1A, 255};
+inline constexpr Color card{0x16, 0x1A, 0x24, 255};
+inline constexpr Color card_raised{0x1C, 0x21, 0x30, 255};
+inline constexpr Color inset{0x0E, 0x11, 0x18, 255};
+inline constexpr Color control{0x23, 0x28, 0x38, 255};
+inline constexpr Color control_hover{0x2D, 0x34, 0x49, 255};
+inline constexpr Color control_press{0x1B, 0x1F, 0x2C, 255};
 
-inline constexpr Color violet{0x8F, 0x7B, 0xFF, 255};
+inline constexpr Color violet{0x9A, 0x86, 0xFF, 255};
 inline constexpr Color violet_deep{0x6C, 0x57, 0xE6, 255};
-inline constexpr Color periwinkle{0x6E, 0x8B, 0xFF, 255};
-inline constexpr Color violet_ghost{0x8F, 0x7B, 0xFF, 38};
-inline constexpr Color periwinkle_ghost{0x6E, 0x8B, 0xFF, 30};
+inline constexpr Color periwinkle{0x72, 0x93, 0xFF, 255};
+inline constexpr Color violet_ghost{0x8F, 0x7B, 0xFF, 46};
+inline constexpr Color periwinkle_ghost{0x6E, 0x8B, 0xFF, 36};
 
-inline constexpr Color text{0xEE, 0xF0, 0xF6, 255};
-inline constexpr Color text_soft{0xC7, 0xCC, 0xDA, 255};
-inline constexpr Color muted{0x93, 0x9A, 0xAC, 255};
-inline constexpr Color dim{0x64, 0x6B, 0x7D, 255};
+inline constexpr Color text{0xF4, 0xF6, 0xFB, 255};
+inline constexpr Color text_soft{0xCF, 0xD5, 0xE4, 255};
+inline constexpr Color muted{0xA3, 0xAA, 0xBD, 255};
+inline constexpr Color dim{0x70, 0x78, 0x92, 255};
 
-inline constexpr Color hairline{0xFF, 0xFF, 0xFF, 15};
-inline constexpr Color hairline_strong{0xFF, 0xFF, 0xFF, 26};
-inline constexpr Color input_edge{0xFF, 0xFF, 255, 30};
+inline constexpr Color hairline{0xFF, 0xFF, 0xFF, 22};
+inline constexpr Color hairline_strong{0xFF, 0xFF, 0xFF, 38};
+inline constexpr Color input_edge{0xFF, 0xFF, 0xFF, 44};
 
-inline constexpr Color mint{0x5F, 0xD3, 0xA2, 255};
-inline constexpr Color amber{0xE9, 0xB4, 0x5F, 255};
-inline constexpr Color rose{0xF0, 0x71, 0x84, 255};
+inline constexpr Color mint{0x63, 0xDB, 0xA9, 255};
+inline constexpr Color amber{0xF0, 0xBC, 0x66, 255};
+inline constexpr Color rose{0xF4, 0x76, 0x8A, 255};
 
 inline constexpr Color canvas_base{0x06, 0x07, 0x0A, 255};
 inline constexpr Color canvas_grid{0x14, 0x17, 0x20, 255};
@@ -229,7 +229,7 @@ private:
 
 // Typography roles resolved once per process.
 namespace type {
-inline constexpr float page_title = 21.0F;
+inline constexpr float page_title = 23.0F;
 inline constexpr float card_title = 13.0F;
 inline constexpr float label = 13.0F;
 inline constexpr float body = 12.5F;

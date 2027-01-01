@@ -465,7 +465,7 @@ bool Canvas::begin(HDC target, int width, int height, float scale) {
         impl_->graphics->SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
         impl_->graphics->SetPixelOffsetMode(Gdiplus::PixelOffsetModeHighQuality);
         impl_->graphics->SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);
-        impl_->graphics->SetTextRenderingHint(Gdiplus::TextRenderingHintClearTypeGridFit);
+        impl_->graphics->SetTextRenderingHint(Gdiplus::TextRenderingHintAntiAliasGridFit);
         impl_->width = width;
         impl_->height = height;
     }
@@ -527,15 +527,13 @@ void Canvas::stroke_rounded(const Rect& rect, float radius, Color color, float w
 }
 
 void Canvas::shadow(const Rect& rect, float radius, float spread, float offset_y, Color tint) {
-    constexpr int layers = 5;
+    constexpr int layers = 4;
     const float step = spread / static_cast<float>(layers);
+    const auto alpha = static_cast<unsigned>(std::min(255.0F, static_cast<float>(tint.a) * 0.5F));
     for (int index = layers; index >= 1; --index) {
         const float grow = step * static_cast<float>(index);
-        const float falloff = 1.0F - static_cast<float>(index) / static_cast<float>(layers + 1);
-        const auto alpha = static_cast<unsigned>(tint.a * falloff * falloff);
-        stroke_rounded(Rect{rect.x - grow, rect.y + offset_y - grow, rect.w + grow * 2.0F,
-                            rect.h + grow * 2.0F},
-                       radius + grow, with_alpha(tint, alpha), std::max(1.0F, step * 1.6F));
+        fill_rounded(Rect{rect.x - grow, rect.y + offset_y - grow, rect.w + grow * 2.0F, rect.h + grow * 2.0F},
+                     radius + grow, with_alpha(tint, alpha));
     }
 }
 

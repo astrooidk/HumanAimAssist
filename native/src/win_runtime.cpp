@@ -20,11 +20,17 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#include <d3d11.h>
+#include <dxgi1_2.h>
+#include <wrl/client.h>
 
 namespace aimtrainer {
 namespace {
 using Clock = std::chrono::steady_clock;
 
+// Captures the configured screen region. Prefers DXGI Desktop Duplication so
+// exclusive-fullscreen games are visible, and falls back to GDI BitBlt when
+// duplication is unavailable (for example over a remote desktop session).
 class DesktopCapture {
 public:
     DesktopCapture(int width, int height, int offset_x, int offset_y)
@@ -36,13 +42,150 @@ public:
         }
         left_ = std::clamp((screen_width - width_) / 2 + offset_x, 0, screen_width - width_);
         top_ = std::clamp((screen_height - height_) / 2 - offset_y, 0, screen_height - height_);
+        if (!initialize_duplication()) {
+            initialize_gdi();
+        }
+    }
 
+    ~DesktopCapture() { release(); }
+
+    DesktopCapture(const DesktopCapture&) = delete;
+    DesktopCapture& operator=(const DesktopCapture&) = delete;
+
+    [[nodiscard]] int left() const noexcept { return left_; }
+    [[nodiscard]] int top() const noexcept { return top_; }
+    [[nodiscard]] bool uses_duplication() const noexcept { return duplication_ != nullptr; }
+
+    [[nodiscard]] Frame capture() {
+        if (duplication_ != nullptr) {
+            Frame frame;
+            if (capture_duplication(frame)) return frame;
+            if (initialize_duplication() && capture_duplication(frame)) return frame;
+        }
+        if (memory_dc_ == nullptr) initialize_gdi();
+        return capture_gdi();
+    }
+
+private:
+    bool initialize_duplication() noexcept {
+        release_duplication();
+        try {
+            const int screen_width = GetSystemMetrics(SM_CXSCREEN);
+            const int screen_height = GetSystemMetrics(SM_CYSCREEN);
+            Microsoft::WRL::ComPtr<IDXGIFactory1> factory;
+            if (FAILED(CreateDXGIFactory1(IID_PPV_ARGS(factory.GetAddressOf())))) return false;
+
+            Microsoft::WRL::ComPtr<IDXGIAdapter1> chosen_adapter;
+            Microsoft::WRL::ComPtr<IDXGIOutput> chosen_output;
+            for (UINT adapter_index = 0; chosen_adapter == nullptr; ++adapter_index) {
+                Microsoft::WRL::ComPtr<IDXGIAdapter1> adapter;
+                if (factory->EnumAdapters1(adapter_index, adapter.GetAddressOf()) == DXGI_ERROR_NOT_FOUND) break;
+                for (UINT output_index = 0;; ++output_index) {
+                    Microsoft::WRL::ComPtr<IDXGIOutput> output;
+                    if (adapter->EnumOutputs(output_index, output.GetAddressOf()) == DXGI_ERROR_NOT_FOUND) break;
+                    DXGI_OUTPUT_DESC description{};
+                    if (FAILED(output->GetDesc(&description)) || description.AttachedToDesktop == FALSE) continue;
+                    const RECT& bounds = description.DesktopCoordinates;
+                    if (bounds.left <= 0 && bounds.top <= 0 && bounds.right >= screen_width &&
+                        bounds.bottom >= screen_height) {
+                        chosen_adapter = adapter;
+                        chosen_output = output;
+                        break;
+                    }
+                }
+            }
+            if (chosen_adapter == nullptr || chosen_output == nullptr) return false;
+
+            D3D_FEATURE_LEVEL level{};
+            if (FAILED(D3D11CreateDevice(chosen_adapter.Get(), D3D_DRIVER_TYPE_UNKNOWN, nullptr, 0, nullptr, 0,
+                                         D3D11_SDK_VERSION, device_.GetAddressOf(), &level,
+                                         context_.GetAddressOf()))) {
+                return false;
+            }
+            Microsoft::WRL::ComPtr<IDXGIOutput1> output1;
+            if (FAILED(chosen_output.As(&output1))) return false;
+            if (FAILED(output1->DuplicateOutput(device_.Get(), duplication_.GetAddressOf()))) return false;
+
+            D3D11_TEXTURE2D_DESC staging_description{};
+            staging_description.Width = static_cast<UINT>(width_);
+            staging_description.Height = static_cast<UINT>(height_);
+            staging_description.MipLevels = 1;
+            staging_description.ArraySize = 1;
+            staging_description.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+            staging_description.SampleDesc.Count = 1;
+            staging_description.Usage = D3D11_USAGE_STAGING;
+            staging_description.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+            if (FAILED(device_->CreateTexture2D(&staging_description, nullptr, staging_.GetAddressOf()))) {
+                release_duplication();
+                return false;
+            }
+            return true;
+        } catch (...) {
+            release_duplication();
+            return false;
+        }
+    }
+
+    bool capture_duplication(Frame& frame) noexcept {
+        if (duplication_ == nullptr || staging_ == nullptr || context_ == nullptr) return false;
+        DXGI_OUTDUPL_FRAME_INFO info{};
+        Microsoft::WRL::ComPtr<IDXGIResource> resource;
+        const HRESULT acquired = duplication_->AcquireNextFrame(0, &info, resource.GetAddressOf());
+        if (acquired == DXGI_ERROR_WAIT_TIMEOUT) {
+            if (!cached_valid_) return false;
+            frame = cached_frame_;
+            return true;
+        }
+        if (FAILED(acquired)) {
+            return false;
+        }
+        Microsoft::WRL::ComPtr<ID3D11Texture2D> desktop_texture;
+        const HRESULT queried = resource.As(&desktop_texture);
+        bool ok = false;
+        if (SUCCEEDED(queried)) {
+            D3D11_TEXTURE2D_DESC desktop_description{};
+            desktop_texture->GetDesc(&desktop_description);
+            if (desktop_description.Width >= static_cast<UINT>(left_ + width_) &&
+                desktop_description.Height >= static_cast<UINT>(top_ + height_)) {
+                const D3D11_BOX source_box{static_cast<UINT>(left_), static_cast<UINT>(top_), 0U,
+                                           static_cast<UINT>(left_ + width_), static_cast<UINT>(top_ + height_), 1U};
+                context_->CopySubresourceRegion(staging_.Get(), 0, 0, 0, 0, desktop_texture.Get(), 0, &source_box);
+                D3D11_MAPPED_SUBRESOURCE mapped{};
+                if (SUCCEEDED(context_->Map(staging_.Get(), 0, D3D11_MAP_READ, 0, &mapped)) && mapped.pData != nullptr) {
+                    frame.width = width_;
+                    frame.height = height_;
+                    frame.bgr.resize(static_cast<std::size_t>(width_) * static_cast<std::size_t>(height_) * 3U);
+                    const auto* source = static_cast<const std::uint8_t*>(mapped.pData);
+                    for (int y = 0; y < height_; ++y) {
+                        const std::uint8_t* row = source + static_cast<std::size_t>(y) * mapped.RowPitch;
+                        std::uint8_t* destination = frame.bgr.data() + static_cast<std::size_t>(y) *
+                                                    static_cast<std::size_t>(width_) * 3U;
+                        for (int x = 0; x < width_; ++x) {
+                            destination[x * 3] = row[x * 4];
+                            destination[x * 3 + 1] = row[x * 4 + 1];
+                            destination[x * 3 + 2] = row[x * 4 + 2];
+                        }
+                    }
+                    context_->Unmap(staging_.Get(), 0);
+                    ok = true;
+                }
+            }
+        }
+        duplication_->ReleaseFrame();
+        if (ok) {
+            cached_frame_ = frame;
+            cached_valid_ = true;
+        }
+        return ok;
+    }
+
+    void initialize_gdi() {
+        if (memory_dc_ != nullptr) return;
         screen_dc_ = GetDC(nullptr);
         if (screen_dc_ == nullptr) throw std::runtime_error("Could not access the desktop capture surface.");
         memory_dc_ = CreateCompatibleDC(screen_dc_);
         if (memory_dc_ == nullptr) {
-            ReleaseDC(nullptr, screen_dc_);
-            screen_dc_ = nullptr;
+            release();
             throw std::runtime_error("Could not create the desktop capture buffer.");
         }
 
@@ -54,8 +197,7 @@ public:
         info.bmiHeader.biBitCount = 32;
         info.bmiHeader.biCompression = BI_RGB;
         void* pixel_buffer = nullptr;
-        bitmap_ = CreateDIBSection(screen_dc_, &info, DIB_RGB_COLORS,
-                                   &pixel_buffer, nullptr, 0);
+        bitmap_ = CreateDIBSection(screen_dc_, &info, DIB_RGB_COLORS, &pixel_buffer, nullptr, 0);
         pixels_ = static_cast<std::uint8_t*>(pixel_buffer);
         if (bitmap_ == nullptr || pixels_ == nullptr) {
             release();
@@ -69,15 +211,8 @@ public:
         }
     }
 
-    ~DesktopCapture() { release(); }
-
-    DesktopCapture(const DesktopCapture&) = delete;
-    DesktopCapture& operator=(const DesktopCapture&) = delete;
-
-    [[nodiscard]] int left() const noexcept { return left_; }
-    [[nodiscard]] int top() const noexcept { return top_; }
-
-    [[nodiscard]] Frame capture() const {
+    [[nodiscard]] Frame capture_gdi() const {
+        if (memory_dc_ == nullptr) throw std::runtime_error("The screen capture surface is not available.");
         HDC source = GetDC(nullptr);
         if (source == nullptr) throw std::runtime_error("Could not access the desktop for screen capture.");
         const BOOL copied = BitBlt(memory_dc_, 0, 0, width_, height_, source, left_, top_, SRCCOPY);
@@ -97,8 +232,16 @@ public:
         return frame;
     }
 
-private:
+    void release_duplication() noexcept {
+        staging_.Reset();
+        duplication_.Reset();
+        context_.Reset();
+        device_.Reset();
+        cached_valid_ = false;
+    }
+
     void release() noexcept {
+        release_duplication();
         if (memory_dc_ != nullptr && previous_object_ != nullptr) {
             SelectObject(memory_dc_, previous_object_);
             previous_object_ = nullptr;
@@ -127,6 +270,12 @@ private:
     HBITMAP bitmap_{};
     HGDIOBJ previous_object_{};
     std::uint8_t* pixels_{};
+    Microsoft::WRL::ComPtr<ID3D11Device> device_;
+    Microsoft::WRL::ComPtr<ID3D11DeviceContext> context_;
+    Microsoft::WRL::ComPtr<IDXGIOutputDuplication> duplication_;
+    Microsoft::WRL::ComPtr<ID3D11Texture2D> staging_;
+    Frame cached_frame_;
+    bool cached_valid_{};
 };
 
 int count_model_classes(const std::string& names) {
@@ -460,7 +609,7 @@ private:
                     (GetAsyncKeyState(settings.activation_key) & 0x8000) != 0;
                 const auto movement = cursor_delta(selected_target, frame.width, frame.height,
                                                    settings, activation_held, paused, aim_state);
-                if (!stop_token.stop_requested() && settings.show_overlay && activation_held && !paused && selected_target) {
+                if (!stop_token.stop_requested() && activation_held && !paused && selected_target) {
                     residual_x += movement.x;
                     residual_y += movement.y;
                     const int move_x = static_cast<int>(std::trunc(residual_x));
@@ -501,7 +650,7 @@ private:
                 status.model_ready = true;
                 status.paused = paused;
                 status.activation_held = activation_held;
-                status.aiming = settings.show_overlay && activation_held && selected_target.has_value() && !paused;
+                status.aiming = activation_held && selected_target.has_value() && !paused;
                 status.detection_count = static_cast<int>(detections.size());
                 status.inference_frames = total_inference_frames;
                 status.capture_fps = capture_fps;
@@ -515,10 +664,8 @@ private:
                 if (paused) {
                     status.reason = "Paused — cursor assistance is off; press the pause key or Resume to continue";
                     status.detection_count = 0;
-                } else if (!settings.show_overlay) {
-                    status.reason = "The visible overlay is disabled — cursor assistance is off";
                 } else if (status.aiming) {
-                    status.reason = "ASSIST ACTIVE — release the activation key to stop; press the pause key to pause";
+                    status.reason = "ASSIST ACTIVE — holding the target; release the activation key to stop";
                 } else if (activation_held) {
                     status.reason = "Activation held — waiting for an eligible detection inside the aim radius";
                 } else {

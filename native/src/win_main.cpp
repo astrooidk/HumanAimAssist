@@ -1127,7 +1127,7 @@ bool profile_row(jew::Ui& ui, const std::string& id, const Rect& rect, const std
 void draw_page_assist(App& app, jew::Ui& ui, const Rect& body) {
     jew::Canvas& canvas = ui.canvas();
     const auto& status = app.status;
-    const float total = 132.0F + lay::card_gap + 42.0F + lay::card_gap + 200.0F + lay::card_gap + 146.0F + 16.0F;
+    const float total = 132.0F + lay::card_gap + 42.0F + lay::card_gap + 200.0F + lay::card_gap + 174.0F + 16.0F;
     jew::ScrollArea scroll(ui, "assist|scroll", body, app.scrolls[static_cast<int>(Page::Assist)], total);
     const Rect content = scroll.content();
     const float pulse = (status.running && !status.paused)
@@ -1244,13 +1244,14 @@ void draw_page_assist(App& app, jew::Ui& ui, const Rect& body) {
 
     y = pair.first.bottom() + lay::card_gap;
     {
-        const Rect card{content.x, y, content.w, 146.0F};
+        const Rect card{content.x, y, content.w, 174.0F};
         jew::card(ui, card);
         jew::section_header(ui, Rect{card.x + 18.0F, card.y + 12.0F, card.w - 36.0F, 24.0F}, "How assistance behaves",
                             "visible and interruptible");
-        const char* lines[3]{
+        const char* lines[4]{
             "Cursor movement only happens while the activation key is held.",
             "Releasing the key, pressing pause or choosing Stop stops movement at once.",
+            "DirectX desktop capture sees fullscreen games; run Jewware as administrator if the game is elevated.",
             "No automatic clicks, no hidden input methods, no anti-cheat bypass."
         };
         float line_y = card.y + 46.0F;
@@ -1268,7 +1269,7 @@ void draw_page_assist_settings(App& app, jew::Ui& ui, const Rect& body) {
     auto& settings = app.detection_settings;
     const float capture_h = lay::section_header + 3.0F * lay::slider + lay::card_pad;
     const float targeting_h = lay::section_header + lay::slider + 3.0F * lay::toggle + lay::card_pad;
-    const float cursor_h = lay::section_header + 2.0F * lay::slider + lay::card_pad;
+    const float cursor_h = lay::section_header + 4.0F * lay::slider + lay::card_pad;
     const float keys_h = lay::section_header + 2.0F * lay::combo + lay::card_pad;
     const float overlay_h = lay::section_header + 5.0F * lay::toggle + lay::slider + 54.0F + lay::card_pad;
     const float total = capture_h + targeting_h + cursor_h + keys_h + overlay_h + 4.0F * lay::card_gap + 10.0F;
@@ -1352,21 +1353,46 @@ void draw_page_assist_settings(App& app, jew::Ui& ui, const Rect& body) {
         const Rect card{content.x, y, content.w, cursor_h};
         jew::card(ui, card);
         jew::section_header(ui, Rect{card.x + 18.0F, card.y + 12.0F, card.w - 36.0F, 24.0F}, "Cursor response",
-                            "how movement is smoothed while the key is held");
+                            "lock-on strength, smoothing and calibration");
         const Rect inner{card.x + 18.0F, card.y + lay::section_header, card.w - 36.0F, 0.0F};
         const Pair r0 = columns(inner, inner.y, lay::slider);
-        percent_cell(r0.first, "as|sensitivity", "Cursor response", settings.sensitivity, 1, 200);
-        percent_cell(r0.second, "as|smoothing", "Smoothing", settings.smoothing, 5, 100);
+        percent_cell(r0.first, "as|sensitivity", "Lock-on strength", settings.sensitivity, 1, 200);
+        percent_cell(r0.second, "as|smoothing", "Smoothing", settings.smoothing, 5, 95);
         const Pair r1 = columns(inner, inner.y + lay::slider, lay::slider);
-        percent_cell(r1.first, "as|bodyoffset", "Body point offset", settings.body_point_offset, 0, 100);
+        int fov = static_cast<int>(std::lround(settings.fov_degrees));
+        float fov_fraction = (static_cast<float>(fov) - 5.0F) / 165.0F;
+        if (jew::slider_row(ui, "as|fov", r1.first, "Capture field of view", std::to_string(fov) + " deg",
+                            fov_fraction, 1.0F / 165.0F)) {
+            fov = std::clamp(5 + static_cast<int>(std::lround(fov_fraction * 165.0F)), 5, 170);
+            settings.fov_degrees = static_cast<double>(fov);
+            commit();
+        }
+        int dpi = settings.mouse_dpi;
+        float dpi_fraction = static_cast<float>(dpi - 100) / 3100.0F;
+        if (jew::slider_row(ui, "as|dpi", r1.second, "Mouse DPI", std::to_string(dpi) + " dpi",
+                            dpi_fraction, 1.0F / 3100.0F)) {
+            dpi = std::clamp(100 + static_cast<int>(std::lround(dpi_fraction * 3100.0F)), 100, 3200);
+            settings.mouse_dpi = dpi;
+            commit();
+        }
+        const Pair r2 = columns(inner, inner.y + 2.0F * lay::slider, lay::slider);
+        float game_fraction = static_cast<float>(settings.game_sensitivity - 0.1) / 9.9F;
+        if (jew::slider_row(ui, "as|gamesens", r2.first, "In-game sensitivity",
+                            jew::trim_number(settings.game_sensitivity, 2) + "x", game_fraction, 0.05F / 9.9F)) {
+            float value = 0.1F + std::round((game_fraction * 9.9F) / 0.05F) * 0.05F;
+            settings.game_sensitivity = std::clamp(static_cast<double>(value), 0.1, 10.0);
+            commit();
+        }
         int prediction_ms = static_cast<int>(std::lround(settings.prediction_seconds * 1000.0));
         float prediction_fraction = static_cast<float>(prediction_ms) / 500.0F;
-        if (jew::slider_row(ui, "as|prediction", r1.second, "Prediction", std::to_string(prediction_ms) + " ms",
+        if (jew::slider_row(ui, "as|prediction", r2.second, "Prediction", std::to_string(prediction_ms) + " ms",
                             prediction_fraction, 1.0F / 500.0F)) {
             prediction_ms = std::clamp(static_cast<int>(std::lround(prediction_fraction * 500.0F)), 0, 500);
             settings.prediction_seconds = static_cast<double>(prediction_ms) / 1000.0;
             commit();
         }
+        const Pair r3 = columns(inner, inner.y + 3.0F * lay::slider, lay::slider);
+        percent_cell(r3.first, "as|bodyoffset", "Aim point from top of body", settings.body_point_offset, 0, 100);
         y = card.bottom() + lay::card_gap;
     }
 
@@ -1797,8 +1823,10 @@ LRESULT CALLBACK MainProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam)
     case WM_GETMINMAXINFO: {
         auto* limits = reinterpret_cast<MINMAXINFO*>(lparam);
         const float scale = app != nullptr && app->scale > 0.0F ? app->scale : 1.0F;
-        limits->ptMinTrackSize.x = static_cast<LONG>(1100.0F * scale);
-        limits->ptMinTrackSize.y = static_cast<LONG>(740.0F * scale);
+        const int screen_width = std::max(640, GetSystemMetrics(SM_CXSCREEN));
+        const int screen_height = std::max(480, GetSystemMetrics(SM_CYSCREEN));
+        limits->ptMinTrackSize.x = std::min(static_cast<LONG>(std::lround(960.0F * scale)), static_cast<LONG>(screen_width));
+        limits->ptMinTrackSize.y = std::min(static_cast<LONG>(std::lround(640.0F * scale)), static_cast<LONG>(screen_height));
         return 0;
     }
     case WM_ERASEBKGND:
@@ -1994,8 +2022,21 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command_line, int show_
                 return startup_error(message.c_str());
             }
         }
+        HDC screen_dc = GetDC(nullptr);
+        const float dpi_scale = screen_dc != nullptr
+            ? std::clamp(static_cast<float>(GetDeviceCaps(screen_dc, LOGPIXELSX)) / 96.0F, 1.0F, 3.0F)
+            : 1.0F;
+        if (screen_dc != nullptr) ReleaseDC(nullptr, screen_dc);
+        RECT work{};
+        SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
+        const int work_width = std::max(640, static_cast<int>(work.right - work.left));
+        const int work_height = std::max(480, static_cast<int>(work.bottom - work.top));
+        const int window_width = std::max(640, std::min(static_cast<int>(std::lround(1380.0F * dpi_scale)), work_width - 40));
+        const int window_height = std::max(480, std::min(static_cast<int>(std::lround(920.0F * dpi_scale)), work_height - 64));
         HWND window = CreateWindowExW(0, window_class.lpszClassName, L"Jewware", WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
-                                      CW_USEDEFAULT, CW_USEDEFAULT, 1360, 900, nullptr, nullptr, instance, &app);
+                                      work.left + std::max(0, (work_width - window_width) / 2),
+                                      work.top + std::max(0, (work_height - window_height) / 2),
+                                      window_width, window_height, nullptr, nullptr, instance, &app);
         if (window == nullptr) {
             return startup_error(L"Jewware could not create its main window.");
         }
