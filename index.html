@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
-<meta name="theme-color" content="#0B0C11">
+<meta name="theme-color" content="#07080A">
 <title>Jewware — UI preview</title>
 <link rel="stylesheet" href="web/preview.css">
 </head>
@@ -40,44 +40,60 @@
   <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 20 6v6l-2.8 5.8L12 21l-5.2-3.2L4 12V6Z"/></symbol>
   <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3 14 10 21 12 14 14 12 21 10 14 3 12 10 10Z"/></symbol>
   <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M19.4 9.3A8 8 0 1 0 20 12"/><path d="M6.6 5.4 6 9.8l4.2-.8"/></symbol>
-  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.6" r="1.1" fill="currentColor" stroke="none"/></symbol>
 </svg>
 
 <div class="app">
-  <aside class="rail" aria-label="Sections">
-    <div class="brand" title="Jewware"><svg class="ic" width="18" height="18" aria-hidden="true"><use href="#i-spark"/></svg></div>
-    <button class="rail-btn" type="button" data-rail="assistance" aria-label="Assistance" title="Assistance"><span class="tile"><svg class="ic" width="20" height="20" aria-hidden="true"><use href="#i-assist"/></svg></span></button>
-    <button class="rail-btn" type="button" data-rail="system" aria-label="Diagnostics" title="Diagnostics"><span class="tile"><svg class="ic" width="20" height="20" aria-hidden="true"><use href="#i-pulse"/></svg></span></button>
-    <button class="rail-status" type="button" id="railStatus" aria-label="Detection status" title="Detection: Stopped"><span class="dot" id="railDot"></span></button>
-  </aside>
-
-  <nav class="sidebar" id="sidebar" aria-label="Pages">
-    <div class="identity">
-      <div class="name">Jewware</div>
-      <div class="tag">Precision screen assistance</div>
+  <header class="appbar">
+    <div class="brand">
+      <span class="brand-mark"><svg class="ic" width="17" height="17" aria-hidden="true"><use href="#i-spark"/></svg></span>
+      <span class="brand-text"><b>JEWWARE</b><i>Signal Console</i></span>
     </div>
-    <div class="nav" id="nav"></div>
-    <button class="live" id="live" type="button">
-      <span class="row"><span class="dot" id="liveDot"></span><span class="state" id="liveState">Stopped</span><span class="fps" id="liveFps"></span></span>
-      <span class="line" id="liveLine">Detection is stopped</span>
-    </button>
-  </nav>
+    <div class="bar-right">
+      <span class="bar-chip" id="barContext">Assist</span>
+      <button class="bar-status" id="barStatus" type="button" title="Detection status">
+        <span class="dot" id="barDot"></span><span id="barState">Stopped</span>
+      </button>
+      <button class="icon-btn" id="bellBtn" type="button" aria-label="Activity" title="Activity">
+        <svg class="ic" width="18" height="18" aria-hidden="true"><use href="#i-bell"/></svg>
+        <i class="bell-dot" id="bellDot" hidden></i>
+      </button>
+    </div>
+  </header>
 
-  <div class="nav-scrim" id="navScrim" hidden></div>
+  <nav class="tabs" id="tabs" aria-label="Pages"></nav>
 
-  <div class="main">
-    <header class="topbar">
-      <button class="icon-btn menu-btn" id="menuBtn" type="button" aria-label="Show pages"><svg class="ic" width="18" height="18" aria-hidden="true"><use href="#i-menu"/></svg></button>
-      <div class="crumbs"><span id="crumbGroup">Assistance</span><svg class="ic" width="12" height="12" aria-hidden="true"><use href="#i-chevron-right"/></svg><b id="crumbPage">Assist</b></div>
-      <div class="top-right">
-        <label class="search">
-          <svg class="ic" width="15" height="15" aria-hidden="true"><use href="#i-search"/></svg>
-          <input id="search" type="text" placeholder="Search pages" autocomplete="off" spellcheck="false" aria-label="Search pages">
-        </label>
-        <button class="icon-btn" id="bellBtn" type="button" aria-label="Activity" title="Activity"><svg class="ic" width="18" height="18" aria-hidden="true"><use href="#i-bell"/></svg><i class="bell-dot" id="bellDot" hidden></i></button>
-        <button class="pill" id="statusPill" type="button"><span class="dot" id="pillDot"></span><span id="pillText">Stopped</span></button>
+  <div class="workspace">
+    <aside class="deck" aria-label="Control deck">
+      <div class="micro">OPERATION</div>
+      <div class="deck-status"><span class="dot" id="deckDot"></span><b id="deckState">Stopped</b></div>
+      <p class="deck-line" id="deckLine">Detection is stopped</p>
+      <button class="btn primary wide" id="deckStart" type="button" data-action="assist-start">
+        <svg class="ic" width="15" height="15" aria-hidden="true"><use href="#i-play"/></svg><span>Start assistance</span>
+      </button>
+      <div class="btn-row">
+        <button class="btn" id="deckPause" type="button" data-action="assist-pause">
+          <svg class="ic" width="14" height="14" aria-hidden="true"><use href="#i-pause"/></svg><span>Pause</span>
+        </button>
+        <button class="btn" id="deckStop" type="button" data-action="assist-stop">
+          <svg class="ic" width="14" height="14" aria-hidden="true"><use href="#i-stop"/></svg><span>Stop</span>
+        </button>
       </div>
-    </header>
+      <div class="micro">TELEMETRY</div>
+      <div class="kv-list">
+        <div class="kv"><span>Capture FPS</span><b class="num idle" id="tCap">&#8212;</b></div>
+        <div class="kv"><span>Inference FPS</span><b class="num idle" id="tInf">&#8212;</b></div>
+        <div class="kv"><span>Latency ms</span><b class="num idle" id="tLat">&#8212;</b></div>
+        <div class="kv"><span>Detections</span><b class="num idle" id="tDet">&#8212;</b></div>
+        <div class="kv"><span>Moves sent</span><b class="num idle" id="tMoves">&#8212;</b></div>
+        <div class="kv"><span>Failed input</span><b class="num idle" id="tFail">&#8212;</b></div>
+      </div>
+      <div class="micro">SEARCH PAGES</div>
+      <label class="search deck-search">
+        <svg class="ic" width="15" height="15" aria-hidden="true"><use href="#i-search"/></svg>
+        <input id="search" type="text" placeholder="Search pages" autocomplete="off" spellcheck="false" aria-label="Search pages">
+      </label>
+    </aside>
 
     <main class="content" id="content">
       <div class="page" id="page"></div>

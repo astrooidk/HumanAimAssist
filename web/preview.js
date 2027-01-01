@@ -18,13 +18,11 @@
   // ------------------------------------------------------------------ data
 
   var PAGES = [
-    { id: 'assist', group: 'assistance', icon: 'assist', label: 'Assist', title: 'Assist', desc: 'Live status for model-backed screen detection and hold-gated cursor assistance.' },
-    { id: 'assist-settings', group: 'assistance', icon: 'sliders', label: 'Assist settings', title: 'Assist settings', desc: 'Capture region, target selection, cursor response and overlay.' },
-    { id: 'assist-profiles', group: 'assistance', icon: 'layers', label: 'Assist profiles', title: 'Assist profiles', desc: 'Named presets for capture, targeting and overlay settings.' },
-    { id: 'diagnostics', group: 'system', icon: 'pulse', label: 'Diagnostics', title: 'Diagnostics', desc: 'Check settings, profiles, scoring and CPU inference.' }
+    { id: 'assist', icon: 'target', label: 'Assist', title: 'Assist', desc: 'Live status for model-backed screen detection and hold-gated cursor assistance.' },
+    { id: 'assist-settings', icon: 'sliders', label: 'Assist settings', title: 'Assist settings', desc: 'Capture region, target selection, cursor response and overlay.' },
+    { id: 'assist-profiles', icon: 'layers', label: 'Assist profiles', title: 'Assist profiles', desc: 'Named presets for capture, targeting and overlay settings.' },
+    { id: 'diagnostics', icon: 'info', label: 'Diagnostics', title: 'Diagnostics', desc: 'Check settings, profiles, scoring and CPU inference.' }
   ];
-  var GROUPS = { assistance: 'Assistance', system: 'System' };
-  var GROUP_ORDER = ['assistance', 'system'];
 
   var KEYS = ['Right mouse', 'Left mouse', 'Middle mouse', 'Mouse 4', 'Mouse 5', 'F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F8', 'F9', 'F10', 'F11', 'F12', 'Space', 'Shift', 'Ctrl', 'Alt', 'Escape'];
   var COLOURS = [['#45c3ff', 'Sky blue'], ['#b58aff', 'Violet'], ['#65e6b4', 'Mint'], ['#f2f6ff', 'White'], ['#ffbd69', 'Amber']];
@@ -59,7 +57,6 @@
   var state = {
     page: 'assist',
     search: '',
-    navOpen: false,
     det: Object.assign({}, DET_DEFAULTS),
     prac: Object.assign({}, PRAC_DEFAULTS),
     dirty: { assist: false, practice: false },
@@ -105,10 +102,6 @@
     if (phase === 'paused') return { text: 'Paused', color: '#E9B45F', headline: 'Assistance is paused', detail: 'Detection is paused. Resume or stop to continue.', pulse: false };
     return { text: 'Stopped', color: '#7C8499', headline: 'Detection is stopped', detail: 'Nothing is captured and no cursor movement is possible until you start assistance.', pulse: false };
   }
-  function currentGroup() {
-    var meta = PAGES.filter(function (p) { return p.id === state.page; })[0];
-    return meta ? meta.group : 'assistance';
-  }
   function relTime(at) {
     var s = Math.max(0, (Date.now() - at) / 1000);
     if (s < 3) return 'just now';
@@ -122,31 +115,55 @@
   function refreshStatus() {
     var info = statusInfo();
     var a = state.assist;
-    var pill = $('#statusPill');
-    pill.style.setProperty('--tone', info.color);
-    $('#pillText').textContent = info.text;
-    var pd = $('#pillDot');
-    pd.style.setProperty('--dot', info.color);
-    pd.classList.toggle('pulsing', info.pulse);
+    var meta = PAGES.filter(function (p) { return p.id === state.page; })[0];
 
-    var ld = $('#liveDot');
-    ld.style.setProperty('--dot', info.color);
-    ld.classList.toggle('pulsing', info.pulse);
-    $('#liveState').textContent = info.text;
-    $('#liveFps').textContent = a.phase === 'running' ? Math.round(a.fps) + ' fps' : '';
-    var line = $('#liveLine');
-    line.textContent = state.statusLine.text;
-    line.classList.toggle('error', state.statusLine.tone === 3);
+    var barDot = $('#barDot');
+    if (barDot) {
+      barDot.style.setProperty('--dot', info.color);
+      barDot.classList.toggle('pulsing', info.pulse);
+    }
+    var barStatus = $('#barStatus');
+    if (barStatus) barStatus.style.setProperty('--tone', info.color);
+    var barState = $('#barState');
+    if (barState) barState.textContent = info.text;
+    var barContext = $('#barContext');
+    if (barContext) barContext.textContent = meta ? meta.title : '';
 
-    var rd = $('#railDot');
-    rd.style.setProperty('--dot', info.color);
-    rd.classList.toggle('pulsing', info.pulse);
-    $('#railStatus').title = 'Detection: ' + info.text;
+    var deckDot = $('#deckDot');
+    if (deckDot) {
+      deckDot.style.setProperty('--dot', info.color);
+      deckDot.classList.toggle('pulsing', info.pulse);
+    }
+    var deckState = $('#deckState');
+    if (deckState) deckState.textContent = info.text;
+    var deckLine = $('#deckLine');
+    if (deckLine) {
+      deckLine.textContent = state.statusLine.text;
+      deckLine.classList.toggle('error', state.statusLine.tone === 3);
+    }
 
-    var group = currentGroup();
-    $$('.rail-btn').forEach(function (btn) { btn.setAttribute('aria-current', btn.dataset.rail === group ? 'true' : 'false'); });
-    $('#bellDot').hidden = state.unread <= 0 || state.notificationsOpen;
-    $('#bellBtn').setAttribute('aria-expanded', state.notificationsOpen ? 'true' : 'false');
+    var startBtn = $('#deckStart');
+    if (startBtn) startBtn.disabled = a.phase !== 'stopped';
+    var pauseBtn = $('#deckPause');
+    if (pauseBtn) {
+      pauseBtn.disabled = a.phase !== 'running' && a.phase !== 'paused';
+      var paused = a.phase === 'paused';
+      var label = pauseBtn.querySelector('span');
+      if (label) label.textContent = paused ? 'Resume' : 'Pause';
+      var use = pauseBtn.querySelector('use');
+      if (use) use.setAttribute('href', paused ? '#i-play' : '#i-pause');
+    }
+    var stopBtn = $('#deckStop');
+    if (stopBtn) stopBtn.disabled = a.phase === 'stopped';
+
+    $$('.tab').forEach(function (tab) {
+      if (tab.dataset.nav === state.page) tab.setAttribute('aria-current', 'page');
+      else tab.removeAttribute('aria-current');
+    });
+    var bellDot = $('#bellDot');
+    if (bellDot) bellDot.hidden = state.unread <= 0 || state.notificationsOpen;
+    var bellBtn = $('#bellBtn');
+    if (bellBtn) bellBtn.setAttribute('aria-expanded', state.notificationsOpen ? 'true' : 'false');
   }
 
   function toast(text, tone) {
@@ -450,24 +467,31 @@
   function patchTelemetry() {
     var a = state.assist;
     var idle = a.phase === 'stopped' || a.phase === 'loading';
-    var cap = $('#mCap');
-    if (cap) {
-      cap.textContent = idle ? '\u2014' : String(Math.round(a.fps));
-      cap.classList.toggle('idle', idle);
-      $('#mInf').textContent = idle ? '\u2014' : String(Math.round(a.inf));
-      $('#mInf').classList.toggle('idle', idle);
-      $('#mLat').textContent = idle ? '\u2014' : a.ms.toFixed(1);
-      $('#mLat').classList.toggle('idle', idle);
-      $('#mDet').textContent = idle ? '\u2014' : String(a.det);
-      $('#mDet').classList.toggle('idle', idle);
-    }
+    var values = {
+      tCap: idle ? '\u2014' : String(Math.round(a.fps)),
+      tInf: idle ? '\u2014' : String(Math.round(a.inf)),
+      tLat: idle ? '\u2014' : a.ms.toFixed(1),
+      tDet: idle ? '\u2014' : String(a.det),
+      tMoves: idle ? '\u2014' : String(a.moves),
+      tFail: idle ? '\u2014' : '0',
+      mCap: idle ? '\u2014' : String(Math.round(a.fps)),
+      mInf: idle ? '\u2014' : String(Math.round(a.inf)),
+      mLat: idle ? '\u2014' : a.ms.toFixed(1),
+      mDet: idle ? '\u2014' : String(a.det)
+    };
+    Object.keys(values).forEach(function (id) {
+      var el = document.getElementById(id);
+      if (!el) return;
+      el.textContent = values[id];
+      el.classList.toggle('idle', idle);
+    });
     var move = $('#heroMovement');
     if (move) {
-      move.textContent = a.aiming ? 'Aiming' : a.held ? 'Key held, idle' : 'Idle';
+      move.textContent = a.aiming ? 'Tracking the target' : a.held ? 'Key held, no target' : 'Idle';
       move.classList.toggle('good', !!a.aiming);
     }
     var movesEl = $('#heroMoves');
-    if (movesEl) movesEl.textContent = idle ? '\u2014' : String(a.moves);
+    if (movesEl) movesEl.textContent = values.tMoves;
     refreshStatus();
   }
 
@@ -582,29 +606,18 @@
   // ------------------------------------------------------------------ navigation
 
   function renderNav() {
-    var nav = $('#nav');
+    var nav = $('#tabs');
+    if (!nav) return;
     var q = state.search.trim().toLowerCase();
-    var html = '';
-    var matches = 0;
-    GROUP_ORDER.forEach(function (group) {
-      var items = PAGES.filter(function (p) {
-        return p.group === group && (!q || p.label.toLowerCase().indexOf(q) >= 0);
-      });
-      if (!items.length) return;
-      html += '<div class="nav-group">' + GROUPS[group] + '</div>';
-      items.forEach(function (p) {
-        html += '<button class="nav-item" type="button" data-nav="' + p.id + '"' + (p.id === state.page ? ' aria-current="page"' : '') + '>' + icon(p.icon, 18) + '<span>' + esc(p.label) + '</span></button>';
-        matches++;
-      });
-    });
-    if (!matches) html += '<div class="nav-empty">No pages match that search.</div>';
-    nav.innerHTML = html;
-  }
-
-  function setNavOpen(open) {
-    state.navOpen = open;
-    $('#sidebar').classList.toggle('open', open);
-    $('#navScrim').hidden = !open;
+    var items = PAGES.filter(function (p) { return !q || p.label.toLowerCase().indexOf(q) >= 0; });
+    if (!items.length) {
+      nav.innerHTML = '<div class="tabs-empty">No pages match that search.</div>';
+      return;
+    }
+    nav.innerHTML = items.map(function (p) {
+      return '<button class="tab" type="button" data-nav="' + p.id + '"' + (p.id === state.page ? ' aria-current="page"' : '') + '>' +
+        icon(p.icon, 16) + '<span>' + esc(p.label) + '</span></button>';
+    }).join('');
   }
 
   function closeLayers() {
@@ -619,7 +632,6 @@
     state.search = '';
     var search = $('#search');
     if (search) search.value = '';
-    setNavOpen(false);
     closeLayers();
     renderAll(true);
   }
@@ -634,13 +646,14 @@
     patchSwatches();
     setupPracticeCanvas();
     patchLive();
+    patchTelemetry();
   }
 
   function renderAll(animate) {
     var meta = PAGES.filter(function (p) { return p.id === state.page; })[0];
     renderNav();
-    $('#crumbGroup').textContent = GROUPS[meta.group];
-    $('#crumbPage').textContent = meta.title;
+    var context = $('#barContext');
+    if (context) context.textContent = meta ? meta.title : '';
     renderPage();
     if (animate) {
       var page = $('#page');
@@ -649,7 +662,7 @@
       page.classList.add('enter');
     }
     refreshStickyAll();
-    refreshStatus();
+    patchTelemetry();
   }
 
   function buildSettingsPage(meta, cards, kind, saveLabel) {
@@ -721,12 +734,6 @@
         return '<div class="metric"><b id="' + m[0] + '"' + (idle ? ' class="idle"' : '') + '>' + m[1] + '</b><span>' + m[2] + '</span></div>';
       }).join('') +
       '</div></section>';
-    var actions = '<div class="row-actions">' +
-      '<button class="btn primary lg" type="button" data-action="assist-start"' + (a.phase === 'stopped' ? '' : ' disabled') + '>' + icon('play', 15) + '<span>Start assistance</span></button>' +
-      '<button class="btn lg" type="button" data-action="assist-pause"' + (a.phase === 'running' || a.phase === 'paused' ? '' : ' disabled') + '>' +
-      icon(a.phase === 'paused' ? 'play' : 'pause', 15) + '<span>' + (a.phase === 'paused' ? 'Resume' : 'Pause') + '</span></button>' +
-      '<button class="btn lg" type="button" data-action="assist-stop"' + (a.phase === 'stopped' ? ' disabled' : '') + '>' + icon('stop', 15) + '<span>Stop</span></button>' +
-      '</div>';
     var backendNames = ['Teensy Raw HID', 'Windows mouse_event', 'Windows SendInput'];
     var backendLabel = idle ? '\u2014' : backendNames[Math.max(0, Math.min(2, Number(d.mouse_backend) || 0))];
     var activation = '<section class="card">' + sectionHead('Activation', 'hold-gated') + '<div class="card-body">' +
@@ -750,7 +757,7 @@
     var behaviour = '<section class="card">' + sectionHead('How assistance behaves', 'visible and interruptible') + '<div class="card-body">' +
       rules.map(function (r) { return '<div class="shield-row">' + icon('shield', 15) + esc(r) + '</div>'; }).join('') +
       '</div></section>';
-    return pageHead(meta, '') + '<div class="page-scroll stack">' + hero + actions +
+    return pageHead(meta, '') + '<div class="page-scroll stack">' + hero +
       '<div class="grid2 cards-row">' + activation + capture + '</div>' + behaviour + '</div>';
   }
 
@@ -1544,12 +1551,7 @@
       if (fn) { fn(actionEl, e); return; }
     }
     var navEl = target.closest('[data-nav]');
-    if (navEl) { go(navEl.dataset.nav); return; }
-    var railEl = target.closest('[data-rail]');
-    if (railEl) {
-      var first = PAGES.filter(function (p) { return p.group === railEl.dataset.rail; })[0];
-      if (first) go(first.id);
-    }
+    if (navEl) { go(navEl.dataset.nav); }
   });
 
   // ------------------------------------------------------------------ init
@@ -1558,38 +1560,38 @@
     renderAll(false);
 
     var search = $('#search');
-    search.addEventListener('input', function () {
-      state.search = search.value;
-      renderNav();
-    });
-    search.addEventListener('keydown', function (e) {
-      if (e.key === 'Enter') {
-        var q = state.search.trim().toLowerCase();
-        var match = PAGES.filter(function (p) { return p.label.toLowerCase().indexOf(q) >= 0; })[0];
-        if (match) go(match.id);
-      } else if (e.key === 'Escape') {
-        search.blur();
-      }
-    });
+    if (search) {
+      search.addEventListener('input', function () {
+        state.search = search.value;
+        renderNav();
+      });
+      search.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') {
+          var q = state.search.trim().toLowerCase();
+          var match = PAGES.filter(function (p) { return p.label.toLowerCase().indexOf(q) >= 0; })[0];
+          if (match) go(match.id);
+        } else if (e.key === 'Escape') {
+          search.blur();
+        }
+      });
+    }
 
-    $('#menuBtn').addEventListener('click', function () { setNavOpen(!state.navOpen); });
-    $('#navScrim').addEventListener('click', function () { setNavOpen(false); });
-    $('#bellBtn').addEventListener('click', function (e) { e.stopPropagation(); togglePanel(); });
-    $('#statusPill').addEventListener('click', function () { go('assist'); });
-    $('#live').addEventListener('click', function () { go('assist'); });
-    $('#railStatus').addEventListener('click', function () { go('assist'); });
+    var bellBtn = $('#bellBtn');
+    if (bellBtn) bellBtn.addEventListener('click', function (e) { e.stopPropagation(); togglePanel(); });
+    var barStatus = $('#barStatus');
+    if (barStatus) barStatus.addEventListener('click', function () { go('assist'); });
 
     document.addEventListener('keydown', function (e) {
       if (e.key !== 'Escape') return;
       if (state.popup) { closePopup(); return; }
       if (state.dialog) { closeDialog(); return; }
       if (state.notificationsOpen) { closePanel(); return; }
-      if (state.navOpen) setNavOpen(false);
     });
 
     window.addEventListener('resize', measureCanvas);
     refreshStatus();
     patchLive();
+    patchTelemetry();
   }
 
   if (document.readyState === 'loading') {

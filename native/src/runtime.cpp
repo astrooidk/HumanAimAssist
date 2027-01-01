@@ -689,6 +689,27 @@ double estimate_counts_per_pixel(double sent_counts, double observed_shift_pixel
     return std::clamp(estimate, 0.002, 50.0);
 }
 
+double adapt_counts_per_pixel(double current_counts_per_pixel,
+                              double sent_counts,
+                              double error_before_px,
+                              double error_after_px) noexcept {
+    if (!std::isfinite(current_counts_per_pixel) || current_counts_per_pixel <= 0.0) return current_counts_per_pixel;
+    if (!std::isfinite(sent_counts) || !std::isfinite(error_before_px) || !std::isfinite(error_after_px)) {
+        return current_counts_per_pixel;
+    }
+    if (std::abs(sent_counts) < 3.0 || std::abs(error_before_px) < 6.0) return current_counts_per_pixel;
+    // Only learn from a step that moved the cursor toward the target.
+    if ((sent_counts > 0.0) != (error_before_px > 0.0)) return current_counts_per_pixel;
+    const double progress = error_before_px - error_after_px;
+    if (progress * sent_counts <= 0.0) return current_counts_per_pixel;
+    const double measured = std::abs(sent_counts / progress);
+    if (!std::isfinite(measured) || measured <= 0.0) return current_counts_per_pixel;
+    // Limit a single frame's change so a noisy detection cannot throw the loop.
+    const double bounded = std::clamp(measured, current_counts_per_pixel * 0.2, current_counts_per_pixel * 5.0);
+    const double blended = current_counts_per_pixel * 0.88 + bounded * 0.12;
+    return std::clamp(blended, 0.002, 50.0);
+}
+
 std::string sanitize_process_name(const std::string& value) {
     std::string text = trim(value);
     const auto slash = text.find_last_of("/\\");

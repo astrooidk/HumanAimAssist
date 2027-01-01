@@ -726,6 +726,12 @@ private:
             bool calibration_finished = false;
             auto calibration_started_at = Clock::now();
             auto calibration_wait_until = Clock::now();
+            double adaptive_gain = 0.0;
+            std::int64_t adaptive_track = -1;
+            float adaptive_prev_error_x = 0.0F;
+            int adaptive_prev_move_x = 0;
+            bool adaptive_pending = false;
+            bool aiming_was_held = false;
 
             while (!stop_token.stop_requested()) {
                 int calibration_command = 0;
@@ -817,22 +823,25 @@ private:
                     settings = settings_;
                     paused = paused_;
                 }
+                const bool activation_held = !stop_token.stop_requested() &&
+                    (GetAsyncKeyState(settings.activation_key) & 0x8000) != 0;
                 if (paused) {
                     selected_target.reset();
                     locked_track_id.reset();
                 } else {
-                    selected_target = select_target(detections, frame.width, frame.height, settings,
-                                                    settings.lock_target ? locked_track_id : std::nullopt);
+                    // While the button is held the closest target is locked; between holds the
+                    // nearest detection is shown but nothing is latched.
+                    const std::optional<std::int64_t> locked = (settings.lock_target && activation_held)
+                        ? locked_track_id : std::nullopt;
+                    selected_target = select_target(detections, frame.width, frame.height, settings, locked);
                     if (selected_target && selected_target->detection_index < detections.size()) {
                         const auto track_id = detections[selected_target->detection_index].track_id;
-                        locked_track_id = settings.lock_target && track_id >= 0
+                        locked_track_id = (settings.lock_target && activation_held && track_id >= 0)
                             ? std::optional<std::int64_t>(track_id) : std::nullopt;
                     } else {
                         locked_track_id.reset();
                     }
                 }
-                const bool activation_held = !stop_token.stop_requested() &&
-                    (GetAsyncKeyState(settings.activation_key) & 0x8000) != 0;
                 mouse_output.configure(settings.mouse_backend);
                 if (calibration_active) {
                     const auto cal_now = Clock::now();
@@ -910,9 +919,42 @@ private:
                     residual_x = 0.0;
                     residual_y = 0.0;
                     aim_state = {};
+                    aiming_was_held = false;
+                    adaptive_pending = false;
                 } else if (!stop_token.stop_requested() && activation_held && !paused && selected_target) {
+                    const std::int64_t track_id = selected_target->detection_index < detections.size()
+                        ? detections[selected_target->detection_index].track_id : -1;
+                    const float error_x_now = selected_target->predicted_point.x -
+                                              static_cast<float>(frame.width) * 0.5F;
+                    if (!aiming_was_held || adaptive_track != track_id) {
+                        // New hold or new target: seed the gain from the settings and forget old motion.
+                        if (settings.calibration_enabled && settings.counts_per_pixel > 0.0) {
+                            adaptive_gain = settings.counts_per_pixel;
+                        } else {
+                            const double deg_per_pixel = settings.fov_degrees /
+                                                         static_cast<double>(std::max(1, frame.width));
+                            adaptive_gain = deg_per_pixel *
+                                (static_cast<double>(settings.mouse_dpi) * settings.game_sensitivity / 360.0);
+                        }
+                        adaptive_gain = std::clamp(adaptive_gain, 0.002, 50.0);
+                        adaptive_track = track_id;
+                        adaptive_pending = false;
+                        residual_x = 0.0;
+                        residual_y = 0.0;
+                        aim_state = {};
+                    } else if (adaptive_pending) {
+                        adaptive_gain = adapt_counts_per_pixel(adaptive_gain,
+                                                               static_cast<double>(adaptive_prev_move_x),
+                                                               static_cast<double>(adaptive_prev_error_x),
+                                                               static_cast<double>(error_x_now));
+                        adaptive_pending = false;
+                    }
+                    aiming_was_held = true;
+                    DetectionSettings effective = settings;
+                    effective.calibration_enabled = true;
+                    effective.counts_per_pixel = adaptive_gain;
                     const auto movement = cursor_delta(selected_target, frame.width, frame.height,
-                                                       settings, activation_held, paused, aim_state);
+                                                       effective, activation_held, paused, aim_state);
                     residual_x += movement.x;
                     residual_y += movement.y;
                     const int move_x = static_cast<int>(std::trunc(residual_x));
@@ -921,16 +963,24 @@ private:
                         if (mouse_output.move(move_x, move_y)) {
                             residual_x -= move_x;
                             residual_y -= move_y;
+                            adaptive_prev_error_x = error_x_now;
+                            adaptive_prev_move_x = move_x;
+                            adaptive_pending = move_x != 0;
                         } else {
                             ++input_failures;
                             residual_x = 0.0;
                             residual_y = 0.0;
+                            adaptive_pending = false;
                         }
+                    } else {
+                        adaptive_pending = false;
                     }
                 } else {
                     residual_x = 0.0;
                     residual_y = 0.0;
                     aim_state = {};
+                    aiming_was_held = false;
+                    adaptive_pending = false;
                 }
 
                 const auto now = Clock::now();

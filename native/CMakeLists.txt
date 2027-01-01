@@ -25,11 +25,35 @@ if(WIN32)
   find_library(ONNXRUNTIME_LIBRARY onnxruntime
     HINTS "${ONNXRUNTIME_ROOT}/lib" REQUIRED)
 
-  add_executable(AimTrainer WIN32 src/win_main.cpp src/win_runtime.cpp
-    src/ui_theme.cpp src/ui_widgets.cpp)
+  set(IMGUI_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/imgui")
+  add_library(host_imgui STATIC
+    "${IMGUI_DIR}/imgui.cpp"
+    "${IMGUI_DIR}/imgui_draw.cpp"
+    "${IMGUI_DIR}/imgui_tables.cpp"
+    "${IMGUI_DIR}/imgui_widgets.cpp"
+    "${IMGUI_DIR}/backends/imgui_impl_win32.cpp"
+    "${IMGUI_DIR}/backends/imgui_impl_dx11.cpp")
+  target_include_directories(host_imgui PUBLIC "${IMGUI_DIR}" "${IMGUI_DIR}/backends")
+  target_compile_definitions(host_imgui PUBLIC UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
+  if(MSVC)
+    target_compile_options(host_imgui PRIVATE /utf-8 /W3)
+  endif()
+
+  set(IMKIT_SOURCE_DIR "" CACHE PATH "Root directory of the imgui-modern-kit 4.3 source package")
+  if(NOT EXISTS "${IMKIT_SOURCE_DIR}/CMakeLists.txt")
+    message(FATAL_ERROR "IMKIT_SOURCE_DIR must point at the extracted imgui-modern-kit 4.3 source tree.")
+  endif()
+  set(IMKIT_IMGUI_TARGET host_imgui CACHE STRING "" FORCE)
+  set(IMKIT_BUILD_GALLERY OFF CACHE BOOL "" FORCE)
+  set(IMKIT_BUILD_DESIGN_GALLERY OFF CACHE BOOL "" FORCE)
+  set(IMKIT_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+  set(IMKIT_BUILD_WINDOW_FRAME_WIN32 OFF CACHE BOOL "" FORCE)
+  add_subdirectory("${IMKIT_SOURCE_DIR}" "${CMAKE_BINARY_DIR}/imkit" EXCLUDE_FROM_ALL)
+
+  add_executable(AimTrainer WIN32 src/win_main.cpp src/win_runtime.cpp)
   target_include_directories(AimTrainer PRIVATE "${ONNXRUNTIME_INCLUDE_DIR}")
-  target_link_libraries(AimTrainer PRIVATE aimtrainer_core "${ONNXRUNTIME_LIBRARY}"
-    comdlg32 gdiplus d3d11 dxgi setupapi hid)
+  target_link_libraries(AimTrainer PRIVATE aimtrainer_core "${ONNXRUNTIME_LIBRARY}" imkit::imkit host_imgui
+    comdlg32 d3d11 dxgi d3dcompiler setupapi hid)
   target_compile_definitions(AimTrainer PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
   if(MSVC)
     target_compile_options(AimTrainer PRIVATE /W4 /permissive- /utf-8)

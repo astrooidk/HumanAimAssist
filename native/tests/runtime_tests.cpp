@@ -125,6 +125,14 @@ int main() {
               "zero observed shift keeps the previous gain");
         check(near(static_cast<float>(estimate_counts_per_pixel(40.0, 40.0, 0.5)), 0.75F, 1.0e-4F),
               "calibration estimates blend with the previous value");
+        check(near(static_cast<float>(adapt_counts_per_pixel(0.5, 20.0, 100.0, 60.0)), 0.5F, 1.0e-4F),
+              "adaptive gain keeps a gain that already matches the observed response");
+        check(std::abs(adapt_counts_per_pixel(0.5, 20.0, 100.0, 95.0) - 0.5F) > 0.05F,
+              "adaptive gain rises when the target barely moves for the sent counts");
+        check(near(static_cast<float>(adapt_counts_per_pixel(0.5, 20.0, 100.0, 130.0)), 0.5F, 1.0e-4F),
+              "adaptive gain ignores movement that did not reduce the error");
+        check(near(static_cast<float>(adapt_counts_per_pixel(0.5, 2.0, 100.0, 20.0)), 0.5F, 1.0e-4F),
+              "adaptive gain ignores steps too small to measure");
 
         DetectionSettings wide;
         wide.aim_radius = 0;

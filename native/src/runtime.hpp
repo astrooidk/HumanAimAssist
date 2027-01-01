@@ -186,6 +186,15 @@ private:
     double observed_shift_pixels,
     double previous = 0.0) noexcept;
 
+// Refines the counts-per-pixel gain from one closed-loop step: `sent_counts`
+// were sent while the target error was `error_before_px`, and the error is now
+// `error_after_px`. Only movements that reduced the error update the estimate.
+[[nodiscard]] double adapt_counts_per_pixel(
+    double current_counts_per_pixel,
+    double sent_counts,
+    double error_before_px,
+    double error_after_px) noexcept;
+
 [[nodiscard]] std::string sanitize_process_name(const std::string& value);
 
 [[nodiscard]] DetectionSettings load_detection_settings(

@@ -50,7 +50,28 @@ if (-not (Test-Path $ortHeader -PathType Leaf) -or
     throw "The ONNX Runtime $ortVersion CPU package is incomplete."
 }
 
-cmake -S native -B $buildDirectory -A x64 "-DONNXRUNTIME_ROOT=$runtimeRoot"
+$imkitVersion = "4.3.0"
+$imkitRoot = Join-Path $dependencyRoot "imgui-modern-kit-$imkitVersion"
+$imkitArchive = Join-Path $dependencyRoot "imgui-modern-kit-$imkitVersion.zip"
+if (-not (Test-Path (Join-Path $imkitRoot "CMakeLists.txt") -PathType Leaf)) {
+    New-Item -ItemType Directory -Force -Path $dependencyRoot | Out-Null
+    if (-not (Test-Path $imkitArchive -PathType Leaf)) {
+        $imkitUrl = "https://github.com/AokiMotohide/imgui-modern-kit/archive/refs/tags/v$imkitVersion.zip"
+        Invoke-WebRequest -Uri $imkitUrl -OutFile $imkitArchive
+    }
+    $imkitExtract = Join-Path $dependencyRoot "imkit-extract"
+    if (Test-Path $imkitExtract) { Remove-Item $imkitExtract -Recurse -Force }
+    Expand-Archive -Path $imkitArchive -DestinationPath $imkitExtract -Force
+    $imkitInner = Join-Path $imkitExtract "imgui-modern-kit-$imkitVersion"
+    if (-not (Test-Path (Join-Path $imkitInner "CMakeLists.txt") -PathType Leaf)) {
+        throw "The ImKit $imkitVersion source package is incomplete."
+    }
+    if (Test-Path $imkitRoot) { Remove-Item $imkitRoot -Recurse -Force }
+    Move-Item $imkitInner $imkitRoot
+    Remove-Item $imkitExtract -Recurse -Force
+}
+
+cmake -S native -B $buildDirectory -A x64 "-DONNXRUNTIME_ROOT=$runtimeRoot" "-DIMKIT_SOURCE_DIR=$imkitRoot"
 if ($LASTEXITCODE -ne 0) { throw "CMake configuration failed." }
 cmake --build $buildDirectory --config Release --parallel
 if ($LASTEXITCODE -ne 0) { throw "The native C++20 build failed." }
