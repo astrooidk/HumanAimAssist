@@ -338,6 +338,7 @@
 
   function comboText(path) {
     var cfg = COMBO[path];
+    if (path === 'ui.font') return FONTS.indexOf(state.ui.font) >= 0 ? state.ui.font : FONTS[0];
     var idx = Number(getPath(path));
     var label = cfg.items[idx] || cfg.items[0];
     return cfg.suffix ? label + cfg.suffix : label;
@@ -365,6 +366,13 @@
 
   function chooseCombo(btn, path, idx) {
     closePopup();
+    if (path === 'ui.font') {
+      state.ui.font = FONTS[idx] || FONTS[0];
+      updateComboButton(btn, path);
+      applyFont();
+      persistFont();
+      return;
+    }
     if (path.indexOf('colour') >= 0 && idx >= COLOURS.length) {
       setPath(path, COLOURS.length);
       updateComboButton(btn, path);
@@ -376,11 +384,6 @@
     setPath(path, idx);
     updateComboButton(btn, path);
     if (path.indexOf('colour') >= 0) patchSwatches();
-    if (path === 'ui.font') {
-      applyFont();
-      persistFont();
-      return;
-    }
     onSettingChanged(kindOf(path));
   }
 
@@ -390,7 +393,7 @@
     if (!cfg) return;
     if (state.popup && state.popup.anchor === btn) { closePopup(); return; }
     closePopup();
-    var cur = Number(getPath(path));
+    var cur = path === 'ui.font' ? Math.max(0, FONTS.indexOf(state.ui.font)) : Number(getPath(path));
     var pop = document.createElement('div');
     pop.className = 'popup';
     pop.setAttribute('role', 'listbox');
