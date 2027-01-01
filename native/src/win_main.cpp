@@ -2621,16 +2621,10 @@ void draw_background(App& app, ImDrawList* dl, ImVec2 size) {
 void draw_sidebar(App& app, ImDrawList* dl, ImVec2 size) {
     const ImVec2 mouse = ImGui::GetIO().MousePos;
     const float side_w = sc(268.0F);
-    const float step = sc(6.0F);
     const ImU32 left_color = IM_COL32(9, 9, 12, 226);
-    for (float y = 0.0F; y < size.y; y += step) {
-        const float edge = side_w - sc(9.0F) + sc(6.0F) * (std::sin(y * 0.031F / std::max(0.5F, g_ui.scale)) +
-                                                            0.55F * std::sin(y * 0.11F / std::max(0.5F, g_ui.scale) + 1.7F) +
-                                                            0.3F * std::sin(y * 0.27F / std::max(0.5F, g_ui.scale) + 0.4F));
-        const float width = std::clamp(edge, side_w * 0.86F, side_w);
-        dl->AddRectFilledMultiColor(ImVec2(0.0F, y), ImVec2(width, y + step), left_color, IM_COL32(14, 14, 19, 154),
-                                    IM_COL32(14, 14, 19, 154), left_color);
-    }
+    const ImU32 right_color = IM_COL32(14, 14, 19, 154);
+    dl->AddRectFilledMultiColor(ImVec2(0.0F, 0.0F), ImVec2(side_w, size.y), left_color, right_color, right_color, left_color);
+    dl->AddLine(ImVec2(side_w - sc(0.5F), 0.0F), ImVec2(side_w - sc(0.5F), size.y), c_white(0.065F), std::max(1.0F, sc(1.0F)));
     // Brand
     draw_text(dl, g_ui.emphasis, 21.0F, ImVec2(sc(21.0F), sc(20.0F)), c_white(0.97F), "Grief");
     draw_text(dl, g_ui.medium, 10.5F, ImVec2(sc(22.0F), sc(47.0F)), c_white(0.42F), "Beta");
@@ -2703,8 +2697,8 @@ void draw_sidebar(App& app, ImDrawList* dl, ImVec2 size) {
         draw_text(dl, g_ui.medium, 12.0F, ImVec2(sc(20.0F), item_y + sc(6.0F)), c_white(0.42F), "No pages match that search.");
     }
 
-    // Bottom: search + status + activity
-    const float search_y = size.y - sc(92.0F);
+    // Bottom: search
+    const float search_y = size.y - sc(54.0F);
     ImGui::SetCursorScreenPos(ImVec2(sc(18.0F), search_y));
     ImGui::PushID("sidebar_search");
     ImGui::SetNextItemWidth(sc(216.0F));
@@ -2720,32 +2714,6 @@ void draw_sidebar(App& app, ImDrawList* dl, ImVec2 size) {
     ImGui::PopStyleVar();
     ImGui::PopStyleColor(5);
     ImGui::PopID();
-
-    const float status_y = size.y - sc(42.0F);
-    const auto& status = app.status;
-    const ImU32 dot_color = !status.error.empty() ? c_rose() : status.calibrating ? c_accent2()
-                            : status.running && (status.paused || !status.model_ready) ? c_amber()
-                            : status.running ? c_mint() : IM_COL32(142, 142, 156, 255);
-    const float pulse = status.running && !status.paused ? (0.5F + 0.5F * std::sin(static_cast<float>(now_seconds()) * 4.0F)) : 0.0F;
-    if (pulse > 0.0F) {
-        dl->AddCircleFilled(ImVec2(sc(24.0F), status_y + sc(14.0F)), sc(6.0F + pulse * 2.0F), fade_color(dot_color, 0.22F * pulse), 16);
-    }
-    dl->AddCircleFilled(ImVec2(sc(24.0F), status_y + sc(14.0F)), sc(3.5F), dot_color, 16);
-    draw_text(dl, g_ui.medium, 11.5F, ImVec2(sc(36.0F), status_y + sc(5.0F)), c_white(0.58F), status_text(status));
-    {
-        const ImVec2 bell_min(sc(268.0F - 76.0F), status_y);
-        ImGui::SetCursorScreenPos(bell_min);
-        ImGui::InvisibleButton("sidebar_activity", ImVec2(sc(58.0F), sc(26.0F)));
-        const bool hovered = ImGui::IsItemHovered();
-        const bool clicked = ImGui::IsItemClicked();
-        const float hot = anim_on("sidebar_activity_hover", hovered, 16.0F);
-        if (hot > 0.001F) dl->AddRectFilled(bell_min, ImVec2(bell_min.x + sc(58.0F), bell_min.y + sc(26.0F)), c_white(0.08F * hot), sc(4.0F));
-        draw_text(dl, g_ui.medium, 11.5F, ImVec2(bell_min.x + sc(12.0F), status_y + sc(5.0F)), c_white(0.52F + 0.4F * hot), "Activity");
-        if (clicked) {
-            app.notifications_open = !app.notifications_open;
-            if (app.notifications_open) app.unread = 0;
-        }
-    }
     (void)mouse;
 }
 
@@ -2757,11 +2725,6 @@ void draw_header(App& app, ImDrawList* dl, ImVec2 size) {
     draw_text(dl, g_ui.medium, 11.5F, ImVec2(left + breadcrumb + sc(10.0F), sc(15.0F)), c_white(0.68F), page_title(app.page));
 
     draw_text(dl, g_ui.emphasis, 26.0F, ImVec2(left, sc(36.0F)), c_white(0.97F), page_title(app.page));
-    const char* meta = app.page == Page::Assist ? "Target: closest"
-                       : app.page == Page::AssistSettings ? "Tune with care"
-                       : "Local profiles";
-    const ImVec2 ms = text_measure(g_ui.medium, 14.0F, meta);
-    draw_text(dl, g_ui.medium, 14.0F, ImVec2(size.x - sc(24.0F) - ms.x, sc(46.0F)), c_white(0.88F), meta);
 
     // Close button
     {
