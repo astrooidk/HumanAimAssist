@@ -49,8 +49,8 @@ constexpr std::span<const T> Span(const T (&values)[N]) noexcept {
     return std::span<const T>(values, N);
 }
 
-enum class Page { Assist, AssistSettings, AssistProfiles, Diagnostics };
-constexpr int kPageCount = 4;
+enum class Page { Assist, AssistSettings, AssistProfiles };
+constexpr int kPageCount = 3;
 constexpr COLORREF kTransparentKey = RGB(0, 255, 0);
 
 struct Toast {
@@ -83,7 +83,6 @@ struct App {
           assist_config_path(base_directory / L"assist.ini"),
           profile_directory(base_directory / L"profiles"),
           assist_profile_directory(base_directory / L"assist_profiles"),
-          diagnostics_path(base_directory / L"diagnostics.log"),
           settings(aimtrainer::load_settings(config_path)),
           detection_settings(aimtrainer::normalize_settings(aimtrainer::load_detection_settings(assist_config_path))) {}
 
@@ -94,7 +93,6 @@ struct App {
     std::filesystem::path assist_config_path;
     std::filesystem::path profile_directory;
     std::filesystem::path assist_profile_directory;
-    std::filesystem::path diagnostics_path;
     aimtrainer::Settings settings;
     aimtrainer::DetectionSettings detection_settings;
     aimtrainer::DetectionRuntime runtime;
@@ -116,7 +114,6 @@ struct App {
     std::string last_calibration_message;
     bool calibration_seen = false;
 
-    std::string diagnostics_report;
     bool notifications_open = false;
     int unread = 0;
     int pending_colour = 0;
@@ -444,54 +441,6 @@ bool choose_color(App& app, std::string& target_hex) {
     return true;
 }
 
-std::string run_app_diagnostics(App& app) {
-    std::string text = aimtrainer::run_diagnostics(app.config_path, app.profile_directory);
-    text += "\nModel-backed detection\n";
-    const auto model_path = app.base_directory / L"models" /
-                            std::filesystem::path(app.detection_settings.model_name);
-    std::error_code file_error;
-    if (!std::filesystem::is_regular_file(model_path, file_error) || file_error) {
-        text += "FAIL  ONNX model is unavailable: " + model_path.string() + "\n";
-        return text;
-    }
-    text += "PASS  ONNX model file found\n";
-    std::string error;
-    if (aimtrainer::run_model_inference_smoke_test(model_path, &error)) {
-        text += "PASS  CPU ONNX inference completed\n";
-    } else {
-        text += "FAIL  CPU ONNX inference: " + error + "\n";
-    }
-    return text;
-}
-
-void run_diagnostics_action(App& app) {
-    app.diagnostics_report = run_app_diagnostics(app);
-    std::ofstream log(app.diagnostics_path, std::ios::trunc);
-    if (log) log << app.diagnostics_report;
-    report(app, "Diagnostics complete. The report was saved beside the application.", 1);
-}
-
-void copy_to_clipboard(App& app, const std::string& text) {
-    if (!OpenClipboard(app.window)) return;
-    EmptyClipboard();
-    const int count = MultiByteToWideChar(CP_UTF8, 0, text.c_str(), -1, nullptr, 0);
-    if (count > 0) {
-        const SIZE_T bytes = static_cast<SIZE_T>(count) * sizeof(wchar_t);
-        HGLOBAL memory = GlobalAlloc(GMEM_MOVEABLE, bytes);
-        if (memory != nullptr) {
-            auto* destination = static_cast<wchar_t*>(GlobalLock(memory));
-            if (destination != nullptr) {
-                MultiByteToWideChar(CP_UTF8, 0, text.c_str(), -1, destination, count);
-                GlobalUnlock(memory);
-                SetClipboardData(CF_UNICODETEXT, memory);
-            } else {
-                GlobalFree(memory);
-            }
-        }
-    }
-    CloseClipboard();
-}
-
 void assist_profile_save_as(App& app) {
     std::string error;
     app.detection_settings.game_process = aimtrainer::sanitize_process_name(app.profile_game);
@@ -814,7 +763,6 @@ const char* page_title(Page page) {
     case Page::Assist: return "Aimbot";
     case Page::AssistSettings: return "Settings";
     case Page::AssistProfiles: return "Profiles";
-    case Page::Diagnostics: return "Diagnostics";
     }
     return "";
 }
@@ -2619,84 +2567,6 @@ void draw_profiles_page(App& app, PageCanvas& pc, float left_x, float& left_y, f
     }
 }
 
-void draw_diagnostics_page(App& app, PageCanvas& pc, float left_x, float& left_y, float right_x, float& right_y,
-                           float col_w) {
-    (void)right_x;
-    (void)right_y;
-    const float width = col_w * 2.0F + sc(14.0F);
-    const float padx = sc(20.0F);
-    const float inner_w = width - padx * 2.0F;
-    float y = left_y;
-    float cy = card_begin(pc, left_x, y, width, UiIcon::Info, "Diagnostic report",
-                          "Saved beside the application as diagnostics.log.");
-    const bool has_report = !app.diagnostics_report.empty();
-    const float gap = sc(8.0F);
-    const float bw = sc(150.0F);
-    if (ui_button_at(pc, left_x + width - padx - bw * 2.0F - gap, y + sc(2.0F), bw, sc(30.0F), "diag_copy", "Copy report", 0,
-                     has_report, UiIcon::Copy)) {
-        copy_to_clipboard(app, app.diagnostics_report);
-        report(app, "Report copied to the clipboard", 1);
-    }
-    if (ui_button_at(pc, left_x + width - padx - bw, y + sc(2.0F), bw, sc(30.0F), "diag_run", "Run diagnostics", 1, true,
-                     UiIcon::Pulse)) {
-        run_diagnostics_action(app);
-    }
-    if (!has_report) {
-        cy += sc(6.0F);
-        ui_wrapped_text(pc, left_x + padx, cy, inner_w,
-                        "Checks settings, profile storage, target scoring and CPU inference on this machine. Choose Run diagnostics to create the report.",
-                        12.0F, c_white(0.5F));
-        cy += sc(8.0F);
-        if (ui_button_at(pc, left_x + width * 0.5F - sc(95.0F), cy, sc(190.0F), sc(34.0F), "diag_run_empty",
-                         "Run diagnostics", 1, true, UiIcon::Pulse)) {
-            run_diagnostics_action(app);
-        }
-        cy += sc(34.0F);
-    } else {
-        struct Line {
-            std::string text;
-            ImU32 color;
-            bool blank;
-        };
-        std::vector<Line> lines;
-        std::size_t start = 0;
-        while (start <= app.diagnostics_report.size()) {
-            const std::size_t end = app.diagnostics_report.find('\n', start);
-            std::string line = app.diagnostics_report.substr(start, end == std::string::npos ? std::string::npos : end - start);
-            if (!line.empty() && line.back() == '\r') line.pop_back();
-            ImU32 color = c_white(0.55F);
-            if (line.rfind("PASS", 0) == 0) color = c_mint(0.9F);
-            else if (line.rfind("FAIL", 0) == 0) color = c_rose(0.95F);
-            else if (line.rfind("WARN", 0) == 0) color = c_amber(0.95F);
-            else if (line.rfind("INFO", 0) == 0) color = c_white(0.5F);
-            else if (line.rfind("Model-backed", 0) == 0 || line.rfind("Grief diagnostics", 0) == 0) color = c_white(0.95F);
-            lines.push_back(Line{line, color, line.empty()});
-            if (end == std::string::npos) break;
-            start = end + 1;
-        }
-        const float line_h = sc(17.5F);
-        float box_h = sc(24.0F);
-        for (const auto& line : lines) box_h += line.blank ? sc(8.0F) : line_h;
-        const ImVec2 box_min(left_x + padx, cy);
-        const ImVec2 box_max(left_x + padx + inner_w, cy + box_h);
-        pc.dl->AddRectFilled(box_min, box_max, c_black(0.35F), sc(6.0F));
-        pc.dl->AddRect(box_min, box_max, c_white(0.065F), sc(6.0F), std::max(1.0F, sc(1.0F)));
-        float ly = cy + sc(12.0F);
-        for (const auto& line : lines) {
-            if (line.blank) {
-                ly += sc(8.0F);
-                continue;
-            }
-            draw_text(pc.dl, g_ui.mono, 11.5F, ImVec2(box_min.x + sc(14.0F), ly), line.color, line.text);
-            ly += line_h;
-        }
-        cy += box_h;
-    }
-    card_end(pc, left_x, y, width, cy);
-    left_y = cy + sc(17.0F) + sc(14.0F);
-    right_y = left_y;
-}
-
 // ---------------------------------------------------------------------------
 // Root, sidebar, header and overlays
 // ---------------------------------------------------------------------------
@@ -2886,8 +2756,7 @@ void draw_header(App& app, ImDrawList* dl, ImVec2 size) {
     draw_text(dl, g_ui.emphasis, 26.0F, ImVec2(left, sc(36.0F)), c_white(0.97F), page_title(app.page));
     const char* meta = app.page == Page::Assist ? "Target: closest"
                        : app.page == Page::AssistSettings ? "Tune with care"
-                       : app.page == Page::AssistProfiles ? "Local profiles"
-                       : "Local checks";
+                       : "Local profiles";
     const ImVec2 ms = text_measure(g_ui.medium, 14.0F, meta);
     draw_text(dl, g_ui.medium, 14.0F, ImVec2(size.x - sc(24.0F) - ms.x, sc(46.0F)), c_white(0.88F), meta);
 
@@ -2994,7 +2863,6 @@ void draw_page(App& app, ImVec2 size) {
     case Page::Assist: draw_assist_page(app, pc, left_x, left_y, right_x, right_y, col_w); break;
     case Page::AssistSettings: draw_settings_page(app, pc, left_x, left_y, right_x, right_y, col_w); break;
     case Page::AssistProfiles: draw_profiles_page(app, pc, left_x, left_y, right_x, right_y, col_w); break;
-    case Page::Diagnostics: draw_diagnostics_page(app, pc, left_x, left_y, right_x, right_y, col_w); break;
     }
     const float bottom = std::max(left_y, right_y);
     dl->ChannelsSetCurrent(0);
@@ -3449,8 +3317,7 @@ bool smoke_test(App& app, Graphics& gfx, const std::filesystem::path& render_dir
         std::error_code fs_error;
         std::filesystem::create_directories(render_directory, fs_error);
         if (fs_error) return false;
-        static const char* names[kPageCount]{"assist.bmp", "assist-settings.bmp", "assist-profiles.bmp",
-                                             "diagnostics.bmp"};
+        static const char* names[kPageCount]{"assist.bmp", "assist-settings.bmp", "assist-profiles.bmp"};
         for (int index = 0; index < kPageCount && index < static_cast<int>(frames.size()); ++index) {
             if (!write_bmp(render_directory / names[index], static_cast<int>(width), static_cast<int>(height),
                            frames[static_cast<std::size_t>(index)])) {

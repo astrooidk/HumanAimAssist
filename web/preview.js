@@ -20,8 +20,7 @@
   var PAGES = [
     { id: 'assist', icon: 'target', label: 'Aimbot', title: 'Aimbot', desc: 'Live status for model-backed screen detection and hold-gated cursor assistance.' },
     { id: 'assist-settings', icon: 'sliders', label: 'Settings', title: 'Settings', desc: 'Capture region, target selection, cursor response and overlay.' },
-    { id: 'assist-profiles', icon: 'layers', label: 'Profiles', title: 'Profiles', desc: 'Named presets for capture, targeting and overlay settings.' },
-    { id: 'diagnostics', icon: 'info', label: 'Diagnostics', title: 'Diagnostics', desc: 'Check settings, profiles, scoring and CPU inference.' }
+    { id: 'assist-profiles', icon: 'layers', label: 'Profiles', title: 'Profiles', desc: 'Named presets for capture, targeting and overlay settings.' }
   ];
 
   var KEYS = ['Right mouse', 'Left mouse', 'Middle mouse', 'Mouse 4', 'Mouse 5', 'F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F8', 'F9', 'F10', 'F11', 'F12', 'Space', 'Shift', 'Ctrl', 'Alt', 'Escape'];
@@ -42,13 +41,6 @@
     show_aim_radius: true, show_crosshair: true,
     crosshair_size: 15, crosshair_width: 2, crosshair_period: 4, crosshair_colour: 0
   };
-
-  var DIAG_LINES = [
-    'Grief diagnostics', 'Build: C++20 native preview', 'External game capture: not used', 'Global mouse input / injection: not used', '',
-    'PASS  Settings file found', 'PASS  Settings loaded and range-checked', 'PASS  Profile folder can be written',
-    'PASS  Local target generation', 'PASS  Target selection and click-scoring pipeline', '', 'Model-backed detection',
-    'PASS  ONNX model file found', 'PASS  CPU ONNX inference completed', '', 'All available local diagnostics passed.'
-  ];
 
   var BACKGROUND_CANDIDATES = [
     'web/background.jpg', 'background.jpg', 'web/background.gif', 'web/background.webp', 'web/background.png',
@@ -78,8 +70,7 @@
     statusLine: { text: 'Detection is stopped', tone: 0 },
     notificationsOpen: false,
     dialog: null,
-    popup: null,
-    diagnostics: null
+    popup: null
   };
 
   // ------------------------------------------------------------------ state helpers
@@ -992,35 +983,10 @@
     return '<div class="col">' + left + '</div><div class="col">' + right + '</div>';
   }
 
-  function lineClass(line) {
-    if (line.indexOf('PASS') === 0) return 'pass';
-    if (line.indexOf('FAIL') === 0) return 'fail';
-    if (line.indexOf('WARN') === 0) return 'warn';
-    if (line.indexOf('INFO') === 0) return 'info';
-    if (line.indexOf('Grief diagnostics') === 0 || line.indexOf('Model-backed') === 0) return 'head';
-    return '';
-  }
-
-  function buildDiagnostics() {
-    var has = !!state.diagnostics;
-    var actions = '<button class="btn small" type="button" data-action="copy-report"' + (has ? '' : ' disabled') + '><span>Copy report</span></button>' +
-      '<button class="btn small primary" type="button" data-action="run-diagnostics"><span>Run diagnostics</span></button>';
-    var body = has
-      ? '<div class="report">' + state.diagnostics.map(function (line) {
-          if (!line) return '<div class="blank"></div>';
-          return '<div class="' + lineClass(line) + '">' + esc(line) + '</div>';
-        }).join('') + '</div>'
-      : '<div class="empty"><b>No report yet</b>' +
-        '<span>Checks settings, profile storage, target scoring and CPU inference on this machine.</span>' +
-        '<button class="btn primary" type="button" data-action="run-diagnostics">Run diagnostics</button></div>';
-    return card('info', 'Diagnostic report', has ? 'also written to diagnostics.log' : 'not run yet', body, { actions: actions, full: true });
-  }
-
   var BUILDERS = {
     'assist': buildAssist,
     'assist-settings': buildAssistSettings,
-    'assist-profiles': buildProfiles,
-    'diagnostics': buildDiagnostics
+    'assist-profiles': buildProfiles
   };
 
   // ------------------------------------------------------------------ assist simulation
@@ -1179,26 +1145,6 @@
     });
   }
 
-  function runDiagnostics() {
-    state.diagnostics = DIAG_LINES.slice();
-    report('Diagnostics complete. The report was saved beside the application.', 1);
-    rerenderPage();
-  }
-
-  function copyReport() {
-    if (!state.diagnostics) return;
-    var text = state.diagnostics.join('\n') + '\n';
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(text).then(function () {
-        report('Report copied to the clipboard', 1);
-      }, function () {
-        report('Clipboard access was refused by the browser', 2);
-      });
-    } else {
-      report('Clipboard access is not available here', 2);
-    }
-  }
-
   function selectProfile(name) {
     state.selected = name;
     state.names.assist = name;
@@ -1308,8 +1254,6 @@
     'bind-profile': function () { profileBind(); },
     'save-assist': function () { saveAssist(); },
     'defaults-assist': function () { askDefaults(); },
-    'run-diagnostics': function () { runDiagnostics(); },
-    'copy-report': function () { copyReport(); },
     'select-profile': function (el) { selectProfile(el.dataset.name); },
     'save-profile': function () { profileSave(); },
     'load-profile': function () { profileLoad(); },

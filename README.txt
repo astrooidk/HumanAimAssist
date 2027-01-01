@@ -44,18 +44,18 @@ comes to the front; unsaved edits are never discarded silently.
 Interface
 ---------
 Grief opens straight into a smoky glass main window over its fixed Grief
-background image. The sidebar lists the pages (Aimbot, Settings, Profiles,
-Diagnostics), holds page search, the activity feed and the live detection
-state. Blur, brightness, dim and zoom for the background are adjustable in
-Settings and saved with your settings. Detection boxes are a single rainbow
-outline per detected thing and carry no text.
+background image. The sidebar lists the pages (Aimbot, Settings, Profiles),
+holds page search, the activity feed and the live detection state. Blur,
+brightness, dim and zoom for the background are adjustable in Settings and
+saved with your settings. Detection boxes are a single rainbow outline per
+detected thing and carry no text.
 
 The pages are Aimbot (state, activation, prediction, telemetry, FOV and
-accuracy), Settings (capture region, cursor response, keys, background, target
-selection, overlay and crosshair), Profiles (named presets) and Diagnostics
-(local checks and model inference). The Settings page keeps changes in a save
-bar with an explicit save, and a confirmation step protects unsaved edits,
-profile deletion and restoring defaults.
+accuracy), Settings (capture region, cursor response, keys, background, font,
+target selection, overlay and crosshair) and Profiles (named presets). The
+Settings page keeps changes in a save bar with an explicit save, and a
+confirmation step protects unsaved edits, profile deletion and restoring
+defaults.
 
 Download and run
 ----------------
@@ -99,7 +99,6 @@ Features
   settings file, with optional automatic switching by bound foreground game.
 - Background tuning (blur, brightness, dim and zoom) over the bundled Grief
   background image and a choice of interface fonts.
-- Diagnostics for settings and storage plus model loading and inference.
 - The Windows smoke test renders every page, verifies the pages are non-blank
   and visually distinct, and writes BMP screenshots for the CI artifact.
 
