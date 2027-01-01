@@ -99,7 +99,7 @@ button:disabled { cursor: default; }
   inset: 0;
   pointer-events: none;
   background:
-    linear-gradient(180deg, rgba(7, 7, 11, .30) 0%, rgba(7, 7, 11, .44) 55%, rgba(7, 7, 11, .56) 100%),
+    linear-gradient(180deg, rgba(7, 7, 11, .36) 0%, rgba(7, 7, 11, .48) 55%, rgba(7, 7, 11, .60) 100%),
     radial-gradient(120% 100% at 50% 42%, transparent 38%, rgba(0, 0, 0, .52) 100%);
 }
 
@@ -336,8 +336,8 @@ body.closed .app { opacity: 0; transform: scale(.988); pointer-events: none; }
   background: linear-gradient(180deg, rgba(255, 255, 255, .025), rgba(255, 255, 255, 0) 46%), var(--card);
   border: 1px solid var(--line);
   box-shadow: 0 18px 40px rgba(0, 0, 0, .30), inset 0 1px 0 rgba(255, 255, 255, .04);
-  backdrop-filter: blur(16px) saturate(112%);
-  -webkit-backdrop-filter: blur(16px) saturate(112%);
+  backdrop-filter: blur(9px) saturate(112%);
+  -webkit-backdrop-filter: blur(9px) saturate(112%);
   overflow: hidden;
   transition: border-color .28s ease, box-shadow .28s ease, background-color .28s ease;
 }
