@@ -95,11 +95,9 @@ Copy-Item $exportedModel (Join-Path $stage "models/sunxds_0.8.0.onnx") -Force
 Copy-Item "native/config.ini" (Join-Path $stage "config.ini") -Force
 Copy-Item "native/assist.ini" (Join-Path $stage "assist.ini") -Force
 Copy-Item "native/assets/ONNXRUNTIME-LICENSE.txt" (Join-Path $stage "assets/ONNXRUNTIME-LICENSE.txt") -Force
-Copy-Item "web/fonts/Poppins-Regular.ttf" (Join-Path $stage "fonts/Poppins-Regular.ttf") -Force
-Copy-Item "web/fonts/Poppins-Medium.ttf" (Join-Path $stage "fonts/Poppins-Medium.ttf") -Force
-Copy-Item "web/fonts/Poppins-SemiBold.ttf" (Join-Path $stage "fonts/Poppins-SemiBold.ttf") -Force
-Copy-Item "web/fonts/UnifrakturCook-Bold.ttf" (Join-Path $stage "fonts/UnifrakturCook-Bold.ttf") -Force
+Copy-Item "web/fonts/*.ttf" (Join-Path $stage "fonts") -Force
 Copy-Item "web/fonts/OFL.txt" (Join-Path $stage "fonts/OFL.txt") -Force
+Copy-Item "web/fonts/FONTS.txt" (Join-Path $stage "fonts/FONTS.txt") -Force
 foreach ($bg in @("web/background.gif","web/background.png","web/background.jpg","web/background.jpeg","web/background.webp","background.gif","background.png","background.jpg","background.jpeg","background.webp")) {
     if (Test-Path $bg -PathType Leaf) {
         Copy-Item $bg (Join-Path $stage (Split-Path -Leaf $bg)) -Force

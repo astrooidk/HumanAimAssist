@@ -882,6 +882,14 @@ std::string path_to_utf8(const std::filesystem::path& path) {
     return result;
 }
 
+struct UiFontSet {
+    std::string name;
+    ImFont* regular{};
+    ImFont* bold{};
+};
+
+std::vector<UiFontSet> g_font_sets;
+
 bool load_ui_fonts(float dpi_scale, const std::filesystem::path& base) {
     ImGuiIO& io = ImGui::GetIO();
     const float size = 18.0F * dpi_scale;
@@ -891,10 +899,34 @@ bool load_ui_fonts(float dpi_scale, const std::filesystem::path& base) {
         return io.Fonts->AddFontFromFileTTF(path_to_utf8(path).c_str(), px);
     };
     const auto fonts = base / L"fonts";
-    g_ui.regular = load_file(fonts / L"Poppins-Regular.ttf", size);
-    g_ui.medium = load_file(fonts / L"Poppins-Medium.ttf", size);
-    g_ui.emphasis = load_file(fonts / L"Poppins-SemiBold.ttf", size);
+    struct FontDefinition {
+        const char* name;
+        const wchar_t* regular_file;
+        const wchar_t* bold_file;
+    };
+    const FontDefinition definitions[] = {
+        {"Gothic Valentine", L"GothicValentine.ttf", nullptr},
+        {"Poppins", L"Poppins-Regular.ttf", L"Poppins-SemiBold.ttf"},
+        {"Rajdhani", L"Rajdhani-Regular.ttf", L"Rajdhani-SemiBold.ttf"},
+        {"Bebas Neue", L"BebasNeue-Regular.ttf", nullptr},
+        {"Orbitron", L"Orbitron.ttf", nullptr},
+        {"Space Grotesk", L"SpaceGrotesk.ttf", nullptr},
+        {"Playfair Display", L"PlayfairDisplay.ttf", nullptr},
+        {"Cinzel", L"Cinzel.ttf", nullptr},
+        {"Creepster", L"Creepster-Regular.ttf", nullptr},
+        {"Pacifico", L"Pacifico-Regular.ttf", nullptr},
+        {"JetBrains Mono", L"JetBrainsMono.ttf", nullptr},
+        {"Russo One", L"RussoOne-Regular.ttf", nullptr}
+    };
+    g_font_sets.clear();
+    for (const auto& definition : definitions) {
+        ImFont* regular = load_file(fonts / definition.regular_file, size);
+        if (regular == nullptr) continue;
+        ImFont* bold = definition.bold_file != nullptr ? load_file(fonts / definition.bold_file, size) : nullptr;
+        g_font_sets.push_back(UiFontSet{definition.name, regular, bold != nullptr ? bold : regular});
+    }
     g_ui.blackletter = load_file(fonts / L"UnifrakturCook-Bold.ttf", size * 4.0F);
+    g_ui.mono = load_file(fonts / L"JetBrainsMono.ttf", size);
 
     std::wstring fonts_dir(MAX_PATH, L'\0');
     const UINT length = GetWindowsDirectoryW(fonts_dir.data(), MAX_PATH);
@@ -904,18 +936,42 @@ bool load_ui_fonts(float dpi_scale, const std::filesystem::path& base) {
         auto win = [&](const wchar_t* file) -> ImFont* {
             return load_file(std::filesystem::path(fonts_dir + file), size);
         };
-        if (g_ui.regular == nullptr) g_ui.regular = win(L"segoeui.ttf");
-        if (g_ui.medium == nullptr) g_ui.medium = win(L"segoeui.ttf");
-        if (g_ui.emphasis == nullptr) g_ui.emphasis = win(L"segoeuib.ttf");
-        g_ui.mono = win(L"consola.ttf");
+        if (g_font_sets.empty()) {
+            ImFont* fallback = win(L"segoeui.ttf");
+            ImFont* bold = win(L"segoeuib.ttf");
+            if (fallback != nullptr) {
+                g_font_sets.push_back(UiFontSet{"Segoe UI", fallback, bold != nullptr ? bold : fallback});
+            }
+        }
+        if (g_ui.mono == nullptr) g_ui.mono = win(L"consola.ttf");
     }
-    if (g_ui.regular == nullptr) return false;
-    if (g_ui.medium == nullptr) g_ui.medium = g_ui.regular;
-    if (g_ui.emphasis == nullptr) g_ui.emphasis = g_ui.regular;
-    if (g_ui.blackletter == nullptr) g_ui.blackletter = g_ui.emphasis;
-    if (g_ui.mono == nullptr) g_ui.mono = g_ui.medium;
+    if (g_font_sets.empty()) return false;
+    if (g_ui.blackletter == nullptr) g_ui.blackletter = g_font_sets.front().bold;
+    if (g_ui.mono == nullptr) g_ui.mono = g_font_sets.front().regular;
+    g_ui.regular = g_font_sets.front().regular;
+    g_ui.medium = g_ui.regular;
+    g_ui.emphasis = g_font_sets.front().bold;
     g_ui.display = g_ui.emphasis;
     return true;
+}
+
+void apply_font_selection(const std::string& name) {
+    if (g_font_sets.empty()) return;
+    const UiFontSet* chosen = &g_font_sets.front();
+    for (const auto& set : g_font_sets) {
+        if (set.name == name) {
+            chosen = &set;
+            break;
+        }
+    }
+    g_ui.regular = chosen->regular;
+    g_ui.medium = chosen->regular;
+    g_ui.emphasis = chosen->bold;
+    g_ui.display = chosen->bold;
+    g_ui.theme.fonts.regular = g_ui.regular;
+    g_ui.theme.fonts.emphasis = g_ui.emphasis;
+    g_ui.theme.fonts.display = g_ui.display;
+    g_ui.theme.fonts.numeric = g_ui.mono;
 }
 
 void configure_theme() {
@@ -1807,6 +1863,7 @@ bool ui_pick_row(PageCanvas& pc, float x, float& y, float w, const char* id, con
     if (clicked) ImGui::OpenPopup(popup_name.c_str());
     bool changed = false;
     if (ImGui::BeginPopup(popup_name.c_str())) {
+        ImGui::PushFont(g_ui.regular, 0.0F);
         ImGui::PushStyleColor(ImGuiCol_PopupBg, ImVec4(0.07F, 0.07F, 0.095F, 0.98F));
         ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(1.0F, 1.0F, 1.0F, 0.11F));
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(sc(6.0F), sc(6.0F)));
@@ -1828,6 +1885,7 @@ bool ui_pick_row(PageCanvas& pc, float x, float& y, float w, const char* id, con
         }
         ImGui::PopStyleVar(2);
         ImGui::PopStyleColor(2);
+        ImGui::PopFont();
         ImGui::EndPopup();
     }
     y += row_h;
@@ -1960,7 +2018,9 @@ bool ui_text_input(PageCanvas& pc, float x, float& y, float w, const char* id, c
     ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(1.0F, 1.0F, 1.0F, 0.08F));
     ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.95F, 0.95F, 0.97F, 1.0F));
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(sc(11.0F), sc(9.0F)));
+    ImGui::PushFont(g_ui.regular, 0.0F);
     const bool changed = ImGui::InputTextWithHint("##field", hint, buffer, capacity);
+    ImGui::PopFont();
     ImGui::PopStyleVar();
     ImGui::PopStyleColor(5);
     ImGui::PopID();
@@ -2384,6 +2444,37 @@ void draw_settings_page(App& app, PageCanvas& pc, float left_x, float& left_y, f
         left_y = cy + sc(17.0F) + sc(14.0F);
     }
 
+    // ---- Right: Font
+    {
+        float y = right_y;
+        float cy = card_begin(pc, right_x, y, col_w, UiIcon::Info, "Font",
+                              "The typeface used across the whole interface. Gothic Valentine is the default.");
+        std::vector<const char*> names;
+        names.reserve(g_font_sets.size());
+        for (const auto& set : g_font_sets) names.push_back(set.name.c_str());
+        int selected = 0;
+        for (std::size_t i = 0; i < g_font_sets.size(); ++i) {
+            if (g_font_sets[i].name == settings.ui_font) {
+                selected = static_cast<int>(i);
+                break;
+            }
+        }
+        const std::string preview = g_font_sets.empty() ? std::string("Built-in font")
+                                                        : g_font_sets[static_cast<std::size_t>(selected)].name;
+        if (!names.empty() && ui_pick_row(pc, right_x + padx, cy, inner_w, "set_ui_font", "Interface font",
+                                          preview, names.data(), static_cast<int>(names.size()), selected, true)) {
+            settings.ui_font = g_font_sets[static_cast<std::size_t>(selected)].name;
+            apply_font_selection(settings.ui_font);
+            commit_assist(app);
+        }
+        cy += sc(4.0F);
+        ui_wrapped_text(pc, right_x + padx, cy, inner_w,
+                        std::to_string(g_font_sets.size()) + " fonts are ready to use. The choice is saved with your settings.",
+                        11.5F, c_white(0.42F));
+        card_end(pc, right_x, y, col_w, cy);
+        right_y = cy + sc(17.0F) + sc(14.0F);
+    }
+
     // ---- Right: Background
     {
         float y = right_y;
@@ -2759,9 +2850,8 @@ void draw_sidebar(App& app, ImDrawList* dl, ImVec2 size) {
                                     IM_COL32(14, 14, 19, 154), left_color);
     }
     // Brand
-    draw_ui_icon(dl, UiIcon::Bolt, ImVec2(sc(34.0F), sc(38.0F)), sc(30.0F), c_accent2(0.98F));
-    draw_text(dl, g_ui.emphasis, 21.0F, ImVec2(sc(56.0F), sc(20.0F)), c_white(0.97F), "Grief");
-    draw_text(dl, g_ui.medium, 10.5F, ImVec2(sc(57.0F), sc(47.0F)), c_white(0.42F), "Beta v2.0.4");
+    draw_text(dl, g_ui.emphasis, 21.0F, ImVec2(sc(21.0F), sc(20.0F)), c_white(0.97F), "Grief");
+    draw_text(dl, g_ui.medium, 10.5F, ImVec2(sc(22.0F), sc(47.0F)), c_white(0.42F), "Beta");
     // Gear button
     {
         const ImVec2 gmin(sc(268.0F - 44.0F), sc(20.0F));
@@ -3230,6 +3320,11 @@ void draw_root(App& app) {
 
 void tick(App& app) {
     app.status = app.runtime.status();
+    static std::string applied_font;
+    if (!g_font_sets.empty() && applied_font != app.detection_settings.ui_font) {
+        applied_font = app.detection_settings.ui_font;
+        apply_font_selection(applied_font);
+    }
     if (g_ui.bg_reload_requested && !ImGui::IsMouseDown(0)) {
         g_ui.bg_reload_requested = false;
         apply_assist_settings(app);
@@ -3588,6 +3683,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command_line, int show_
             io.Fonts->AddFontDefault();
         }
         configure_theme();
+        apply_font_selection(app.detection_settings.ui_font);
         imkit::ApplyTheme(g_ui.theme, g_ui.scale);
         ui_load_background(app);
 

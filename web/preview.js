@@ -55,12 +55,16 @@
     'background.gif', 'background.webp', 'background.jpg', 'background.jpeg', 'background.png'
   ];
 
+  var FONTS = ['Gothic Valentine', 'Poppins', 'Rajdhani', 'Bebas Neue', 'Orbitron', 'Space Grotesk', 'Playfair Display', 'Cinzel', 'Creepster', 'Pacifico', 'JetBrains Mono', 'Russo One'];
+  var FONT_STORAGE = 'grief.font';
+
   var state = {
     page: 'assist',
     search: '',
     closed: false,
     bg: { blur: 0, brightness: 100, dim: 0, zoom: 100 },
     bgName: '',
+    ui: { font: 'Gothic Valentine' },
     det: Object.assign({}, DET_DEFAULTS),
     dirty: { assist: false },
     assist: { phase: 'stopped', fps: 0, inf: 0, ms: 0, det: 0, held: false, aiming: false, moves: 0, backend: '', calibrating: false, calProgress: 0, calResult: 0, calMessage: '' },
@@ -124,7 +128,8 @@
     'det.activation_key': { items: KEYS, suffix: ' - hold' },
     'det.pause_key': { items: KEYS, suffix: ' - pause' },
     'det.mouse_backend': { items: ['Auto (Teensy first)', 'Windows mouse_event', 'Windows SendInput'] },
-    'det.crosshair_colour': { items: COLOUR_NAMES }
+    'det.crosshair_colour': { items: COLOUR_NAMES },
+    'ui.font': { items: FONTS }
   };
 
   // ------------------------------------------------------------------ backdrop
@@ -209,6 +214,23 @@
       }
     } catch (err) { /* ignore */ }
     applyBackground();
+  }
+
+  function applyFont() {
+    var family = state.ui.font && FONTS.indexOf(state.ui.font) >= 0 ? state.ui.font : FONTS[0];
+    document.documentElement.style.setProperty('--font', '"' + family + '", "Poppins", "Segoe UI", system-ui, sans-serif');
+  }
+
+  function persistFont() {
+    try { localStorage.setItem(FONT_STORAGE, state.ui.font); } catch (err) { /* ignore */ }
+  }
+
+  function restoreFont() {
+    try {
+      var saved = localStorage.getItem(FONT_STORAGE);
+      if (saved && FONTS.indexOf(saved) >= 0) state.ui.font = saved;
+    } catch (err) { /* ignore */ }
+    applyFont();
   }
 
   // ------------------------------------------------------------------ notifications
@@ -370,6 +392,11 @@
     setPath(path, idx);
     updateComboButton(btn, path);
     if (path.indexOf('colour') >= 0) patchSwatches();
+    if (path === 'ui.font') {
+      applyFont();
+      persistFont();
+      return;
+    }
     onSettingChanged(kindOf(path));
   }
 
@@ -703,11 +730,28 @@
     });
   }
 
+  function bindBackgroundFile(root) {
+    var bgFile = $('#bgFile', root);
+    if (!bgFile) return;
+    bgFile.addEventListener('change', function () {
+      var file = bgFile.files && bgFile.files[0];
+      if (!file) return;
+      var reader = new FileReader();
+      reader.onload = function () {
+        setBackgroundImage(String(reader.result), file.name, true);
+        toast('Background changed to ' + file.name, 1);
+      };
+      reader.onerror = function () { toast('That image could not be read', 3); };
+      reader.readAsDataURL(file);
+    });
+  }
+
   function bindPage(root) {
     bindSliders(root);
     bindToggles(root);
     bindCombos(root);
     bindTextInputs(root);
+    bindBackgroundFile(root);
   }
 
   // ------------------------------------------------------------------ navigation
@@ -913,6 +957,10 @@
       pickRow('det.pause_key', 'Pause key', comboText('det.pause_key')));
 
     var right = '';
+    right += card('info', 'Font', 'The typeface used across the whole interface.',
+      pickRow('ui.font', 'Interface font', comboText('ui.font')) +
+      '<p class="note">' + esc(FONTS.length + ' fonts are ready to use. The default is Gothic Valentine; the choice is saved on this device.') + '</p>');
+
     right += card('monitor', 'Background', 'The image behind the interface. Adjust its blur and tone; it stays on this device.',
       '<div class="row"><span class="lbl">Image</span>' +
       '<button class="pick" type="button" data-action="pick-background"><span id="bgName">' + esc(backgroundLabel()) + '</span>' + icon('folder', 13) + '</button></div>' +
@@ -1345,24 +1393,10 @@
   // ------------------------------------------------------------------ init
 
   function init() {
-    renderAll(false);
+    restoreFont();
     restoreBackgroundSettings();
+    renderAll(false);
     loadBackdrop();
-
-    var bgFile = $('#bgFile');
-    if (bgFile) {
-      bgFile.addEventListener('change', function () {
-        var file = bgFile.files && bgFile.files[0];
-        if (!file) return;
-        var reader = new FileReader();
-        reader.onload = function () {
-          setBackgroundImage(String(reader.result), file.name, true);
-          toast('Background changed to ' + file.name, 1);
-        };
-        reader.onerror = function () { toast('That image could not be read', 3); };
-        reader.readAsDataURL(file);
-      });
-    }
 
     var search = $('#search');
     if (search) {

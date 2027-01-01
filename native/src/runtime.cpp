@@ -238,7 +238,9 @@ bool write_detection_settings(const std::filesystem::path& path,
                << "background_blur = " << settings.background_blur << "\n"
                << "background_brightness = " << settings.background_brightness << "\n"
                << "background_dim = " << settings.background_dim << "\n"
-               << "background_zoom = " << settings.background_zoom << '\n';
+               << "background_zoom = " << settings.background_zoom << "\n\n"
+               << "[interface]\n"
+               << "ui_font = " << settings.ui_font << '\n';
         output.flush();
         if (!output) {
             set_error(error, "Could not finish writing settings file.");
@@ -346,6 +348,10 @@ DetectionSettings normalize_settings(DetectionSettings settings) noexcept {
     if (settings.background_image.find_first_of("/\\") != std::string::npos ||
         settings.background_image.find("..") != std::string::npos) {
         settings.background_image.clear();
+    }
+    if (settings.ui_font.empty() || settings.ui_font.size() > 48 ||
+        settings.ui_font.find_first_of("/\\") != std::string::npos || settings.ui_font.find("..") != std::string::npos) {
+        settings.ui_font = "Gothic Valentine";
     }
     return settings;
 }
@@ -849,6 +855,7 @@ DetectionSettings load_detection_settings(const std::filesystem::path& path, boo
     settings.background_brightness = parse_number(get_value(values, "background_brightness"), settings.background_brightness);
     settings.background_dim = parse_number(get_value(values, "background_dim"), settings.background_dim);
     settings.background_zoom = parse_number(get_value(values, "background_zoom"), settings.background_zoom);
+    settings.ui_font = get_value(values, "ui_font", settings.ui_font);
     return normalize_settings(std::move(settings));
 }
 

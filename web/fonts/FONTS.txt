@@ -1,0 +1,18 @@
+Grief fonts
+===========
+
+GothicValentine.ttf        Gothic Valentine (supplied by the project owner, personal use only)
+Poppins-*.ttf              Poppins — SIL Open Font License 1.1 (Google Fonts)
+Rajdhani-*.ttf             Rajdhani — SIL Open Font License 1.1 (Google Fonts)
+BebasNeue-Regular.ttf      Bebas Neue — SIL Open Font License 1.1 (Google Fonts)
+Orbitron.ttf               Orbitron — SIL Open Font License 1.1 (Google Fonts)
+SpaceGrotesk.ttf           Space Grotesk — SIL Open Font License 1.1 (Google Fonts)
+PlayfairDisplay.ttf        Playfair Display — SIL Open Font License 1.1 (Google Fonts)
+Cinzel.ttf                 Cinzel — SIL Open Font License 1.1 (Google Fonts)
+Creepster-Regular.ttf      Creepster — SIL Open Font License 1.1 (Google Fonts)
+Pacifico-Regular.ttf       Pacifico — SIL Open Font License 1.1 (Google Fonts)
+JetBrainsMono.ttf          JetBrains Mono — SIL Open Font License 1.1 (Google Fonts)
+RussoOne-Regular.ttf       Russo One — SIL Open Font License 1.1 (Google Fonts)
+UnifrakturCook-Bold.ttf    UnifrakturCook — SIL Open Font License 1.1 (Google Fonts)
+
+The OFL license text is in OFL.txt.

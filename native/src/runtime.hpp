@@ -57,6 +57,7 @@ struct DetectionSettings {
     double background_dim{0.0};
     double background_zoom{1.0};
     std::string background_image;
+    std::string ui_font{"Gothic Valentine"};
 };
 
 struct Frame {
