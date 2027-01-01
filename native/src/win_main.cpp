@@ -1896,6 +1896,13 @@ LRESULT CALLBACK MainProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam)
         ReleaseCapture();
         InvalidateRect(hwnd, nullptr, FALSE);
         return 0;
+    case WM_CAPTURECHANGED:
+        if (app != nullptr && app->input.down && GetCapture() != hwnd) {
+            app->input.down = false;
+            app->input.released = true;
+            InvalidateRect(hwnd, nullptr, FALSE);
+        }
+        return 0;
     case WM_MOUSEWHEEL:
         if (app == nullptr) return 0;
         app->input.wheel += static_cast<float>(GET_WHEEL_DELTA_WPARAM(wparam)) / static_cast<float>(WHEEL_DELTA);
