@@ -469,10 +469,6 @@ LRESULT CALLBACK OverlayProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpar
 // ---------------------------------------------------------------------------
 
 void start_assist(App& app) {
-    if (app.overlay_window == nullptr) {
-        report(app, "The transparent overlay could not be created, so assistance was not started.", 3);
-        return;
-    }
     apply_assist_settings(app);
     const auto model_path = app.base_directory / L"models" /
                             std::filesystem::path(app.detection_settings.model_name);
@@ -1798,7 +1794,7 @@ void build_ui(App& app) {
     if (app.overlay_window != nullptr) {
         SetLayeredWindowAttributes(app.overlay_window, kTransparentKey, 255, LWA_COLORKEY);
     } else {
-        app.status_line = "Visible overlay could not be created; cursor assistance is unavailable";
+        app.status_line = "Visible overlay could not be created; cursor assistance still works";
         app.status_tone = 3;
     }
 }
