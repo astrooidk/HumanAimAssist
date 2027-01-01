@@ -43,7 +43,7 @@ if (-not (Test-Path (Join-Path $runtimeRoot "include/onnxruntime_cxx_api.h") -Pa
 
 $ortHeader = Join-Path $runtimeRoot "include/onnxruntime_cxx_api.h"
 $ortLibrary = Join-Path $runtimeRoot "lib/onnxruntime.lib"
-$ortDll = Join-Path $runtimeRoot "bin/onnxruntime.dll"
+$ortDll = Join-Path $runtimeRoot "lib/onnxruntime.dll"
 if (-not (Test-Path $ortHeader -PathType Leaf) -or
     -not (Test-Path $ortLibrary -PathType Leaf) -or
     -not (Test-Path $ortDll -PathType Leaf)) {
